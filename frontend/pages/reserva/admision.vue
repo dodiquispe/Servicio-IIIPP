@@ -16,7 +16,11 @@
         <div v-for="linea in error.split('\n')" :key="linea">{{ linea }}</div>
       </v-alert>
 
-      <v-form v-if="!registroGuardado" novalidate @submit.prevent="crearPaciente">
+      <v-form
+        v-if="!registroGuardado"
+        novalidate
+        @submit.prevent="crearPaciente"
+      >
         <p>{{ avisoAltaPersona }}</p>
         <v-defaults-provider :defaults="defaultsCampos">
           <v-row>
@@ -91,9 +95,12 @@
               />
             </v-col>
             <v-col cols="12" sm="4">
-              <GeneroSelect v-model="admision.id_genero"
+              <GeneroSelect
+                v-model="admision.id_genero"
                 data-alta="id_genero"
-                :error-messages="erroresAlta.id_genero" label="Sexo *" />
+                :error-messages="erroresAlta.id_genero"
+                label="Sexo *"
+              />
             </v-col>
 
             <v-col cols="12" sm="5">
@@ -137,7 +144,7 @@
             </v-col>
           </v-row>
         </v-defaults-provider>
-
+        <h3 class="text-h6 mt-4 mb-2">*Campos obligatorios</h3>
         <div class="d-flex flex-wrap ga-3 mt-4">
           <v-btn
             color="primary"
@@ -164,7 +171,15 @@
 </template>
 
 <script setup lang="ts">
-import { avisoAltaPersona, avisoErroresAlta, enfocarAlta, erroresApiAlta, normalizarDatoPersona, reglasPersona, validarAlta } from "~/utils/validacion-alta-persona";
+import {
+  avisoAltaPersona,
+  avisoErroresAlta,
+  enfocarAlta,
+  erroresApiAlta,
+  normalizarDatoPersona,
+  reglasPersona,
+  validarAlta,
+} from "~/utils/validacion-alta-persona";
 import ExtensionSelect from "~/components/common/Fields/ExtensionSelect.vue";
 import GeneroSelect from "~/components/common/Fields/GeneroSelect.vue";
 import ReferenciaInstitucionalSelect from "~/components/common/Fields/ReferenciaInstitucionalSelect.vue";
@@ -217,13 +232,24 @@ async function crearPaciente() {
   error.value = "";
   const a = admision.value;
   const datos = {
-    nombres: a.nombres, primer_apellido: a.primer_apellido, segundo_apellido: a.segundo_apellido,
-    nro_documento: a.ci, complemento: a.complemento, fecha_nacimiento: fechaNacimiento.value,
-    procedencia: a.procedencia, movil: a.movil, correo_personal: a.correo_personal,
-    id_genero: a.id_genero, id_expedito: a.id_expedito,
+    nombres: a.nombres,
+    primer_apellido: a.primer_apellido,
+    segundo_apellido: a.segundo_apellido,
+    nro_documento: a.ci,
+    complemento: a.complemento,
+    fecha_nacimiento: fechaNacimiento.value,
+    procedencia: a.procedencia,
+    movil: a.movil,
+    correo_personal: a.correo_personal,
+    id_genero: a.id_genero,
+    id_expedito: a.id_expedito,
     id_institucion_referencia: idInstitucionReferencia.value,
   };
-  erroresAlta.value = validarAlta(datos, ["id_expedito", "id_genero", "id_institucion_referencia"]);
+  erroresAlta.value = validarAlta(datos, [
+    "id_expedito",
+    "id_genero",
+    "id_institucion_referencia",
+  ]);
   if (Object.keys(erroresAlta.value).length) {
     error.value = avisoErroresAlta(erroresAlta.value);
     await enfocarAlta(erroresAlta.value);
@@ -235,9 +261,12 @@ async function crearPaciente() {
       query:
         "mutation Admision($datos: AdmisionInicialInput!) { admisionInicial(input: $datos) { id } }",
       variables: {
-        datos: Object.fromEntries(Object.entries(datos).map(([key, value]) => [key,
-          typeof value === "string" ? normalizarDatoPersona(value) : value,
-        ])),
+        datos: Object.fromEntries(
+          Object.entries(datos).map(([key, value]) => [
+            key,
+            typeof value === "string" ? normalizarDatoPersona(value) : value,
+          ]),
+        ),
       },
     });
     a.id_persona = result.admisionInicial.id;
@@ -245,7 +274,9 @@ async function crearPaciente() {
     await reservar();
   } catch (requestError) {
     erroresAlta.value = erroresApiAlta(requestError);
-    error.value = avisoErroresAlta(erroresAlta.value) || "No se pudo guardar el registro. Verifica los datos e inténtalo nuevamente.";
+    error.value =
+      avisoErroresAlta(erroresAlta.value) ||
+      "No se pudo guardar el registro. Verifica los datos e inténtalo nuevamente.";
     await enfocarAlta(erroresAlta.value);
   } finally {
     creando.value = false;

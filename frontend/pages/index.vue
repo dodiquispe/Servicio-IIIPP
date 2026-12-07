@@ -1,11 +1,10 @@
 <template>
   <v-container class="admission-page" max-width="760">
     <v-card class="pa-6 pa-sm-8" rounded="lg" elevation="2">
-      <div class="text-overline text-primary">ADMISIÓN · PASO 1 DE 2</div>
       <h1 class="text-h4 mb-2">Inicia tu reserva</h1>
       <p class="text-body-1 mb-6">
-        Ingresa el carnet de identidad de la paciente para verificar si ya está
-        registrada.
+        Ingresa el carnet de identidad del paciente para verificar si ya está
+        registrado.
       </p>
 
       <v-alert
@@ -21,7 +20,7 @@
       <v-form @submit.prevent="buscarPaciente">
         <v-text-field
           v-model="admision.ci"
-          label="Carnet de identidad de la paciente"
+          label="Carnet de identidad del paciente"
           placeholder="Ej. 1234567"
           prepend-inner-icon="mdi-card-account-details"
           maxlength="10"
@@ -43,7 +42,6 @@
       <v-alert v-if="error" class="mt-5" type="error" variant="tonal">
         {{ error }}
       </v-alert>
-
     </v-card>
 
     <v-dialog v-model="resultadoDialog" max-width="520">
@@ -79,7 +77,9 @@
           </v-btn>
           <v-btn
             color="primary"
-            :append-icon="personaEncontrada ? 'mdi-calendar-check' : 'mdi-account-plus'"
+            :append-icon="
+              personaEncontrada ? 'mdi-calendar-check' : 'mdi-account-plus'
+            "
             @click="personaEncontrada ? continuar() : irARegistro()"
           >
             {{ personaEncontrada ? "Reservar" : "Registrarse" }}
