@@ -1,58 +1,44 @@
-﻿# Borrador de PR: desarrollo → main (punto de control pendiente)
+# Punto de control: desarrollo → main
 
-## Resumen
+## Descripción propuesta del PR
 
-E2 consolida reserva/pago en una vía operativa y prepara una migración aditiva. E3 incorpora la vista de responsables por servicio, catálogo agrupado por tipo, permisos y SQL repetible. E4 corrige permisos de asignación/asistencia, permite a Responsable y Practicante asignado registrar sesiones, audita reasignación/sesión/cierre y documenta el flujo. Los mensajes globales de Vue ahora renderizan texto y no HTML.
+Consolida el flujo de reservas y registro de pago; agrega responsables por servicio, catálogo de estados y transiciones de atención/sesión; refuerza validación, permisos y auditoría; incorpora documentación de calidad, BDD y rendimiento local.
 
-## Verificaciones de esta entrega
+## Validación local (2026-12-08)
 
-- `git diff --check`: sin errores de whitespace; Git advierte conversión LF/CRLF en Windows.
-- Build, lint, unitarias y E2E: **no ejecutados para estos cambios**. El entorno Node comunica que no hay versión activa configurada. La suite de E2E además requiere una base local/pruebas identificada.
-- Cucumber/Playwright, axe-core y E6: no configurados/medidos en esta continuación; ver `CALIDAD_ISO25010.md` y `RENDIMIENTO.md`.
-- No se aplicó SQL ni se consultó Neon.
+- Backend: 99/99 unit tests; build correcto; lint exit 0 con warnings.
+- E2E: 46/46 (8 archivos) contra `127.0.0.1`, DB local `servicioIIIPP`.
+- Cucumber: 11/11 escenarios y 33/33 pasos; reporte en `docs/calidad/reportes/`.
+- Frontend: build Nuxt/Nitro correcto; validadores 3/3.
+- Rendimiento local de lecturas: p95 47.47 ms a 20 conexiones/5 min y cero errores. A 200 conexiones el p95 llegó a 1,043.70 ms; al bajar a 10 conexiones se recuperó a 40.55 ms. No son mediciones de Vercel/Neon ni flujos mutables completos.
+- `git diff --check` pasó. `.env`, `node_modules`, `dist` y cobertura no fueron incluidos.
 
-## SQL/migraciones pendientes para pruebas y producción
+## Estado Git y despliegue
 
-Revisar y aplicar primero a la base de pruebas, con respaldo y destino explícito:
+Commit local creado en `desarrollo`: `f771a29` (`Completa reservas, responsables y pruebas de calidad`). El árbol de trabajo está limpio. El push a `origin/desarrollo` fue rechazado por revisión automática: no verificó la propiedad/confiabilidad del remoto y advirtió que se enviaría el repositorio completo. El commit permanece local; las pruebas no se ejecutaron en un entorno remoto de Preview.
 
-- `ser-back/src/database/migrations/1796688000000-reservas-pagos-manual.ts` (E2).
-- `ser-back/src/database/migrations/1796774400000-agenda-responsable-vigente.ts` (E3 vista de agenda).
-- `docs/sql/E2_pagos_reservas_aditiva.sql` y `docs/sql/E3_recursos_responsables_estados.sql` son material SQL para revisión/aplicación según el mecanismo de migración elegido; no fueron ejecutados en esta continuación.
+No se modificó ni desplegó producción y no se aplicó SQL a Neon.
 
-Producción queda pendiente del control explícito «OK producción» tras revisar pruebas, respaldo, reversión y resultados.
+## Pendiente para probar en entorno Preview
 
-## Riesgos conocidos
+1. Verificar propietario y destino de `origin/desarrollo`, después subir `f771a29` mediante un flujo aprobado.
+2. Confirmar que el ambiente `pruebas` usa una base aislada, respaldarla y aplicar únicamente las migraciones E2/E3 revisadas:
+   - `ser-back/src/database/migrations/1796688000000-reservas-pagos-manual.ts`
+   - `ser-back/src/database/migrations/1796774400000-agenda-responsable-vigente.ts`
+3. Correr `/health`, E2E y Cucumber sobre Preview; documentar diferencias de esquema y confirmar reversión.
 
-1. La columna `ESTADO.tipo` ya existe en el código/esquema versionado; falta validar que el esquema de la base destino coincide.
-2. La regla de responsable único está validada por servicio en backend, pero el índice único parcial que menciona la especificación no aparece en migraciones del repositorio; confirmar su existencia en base de pruebas.
-3. El correlativo de sesión y cierre usan advisory lock y la entidad declara índices únicos; validar la correspondencia real del esquema con migraciones.
-4. Los cambios no están compilados ni probados por falta de Node/base de pruebas.
-5. El árbol de trabajo contiene cambios previos de varios dominios (77 entradas modificadas/no rastreadas al preparar este borrador). No se hizo commit ni push para evitar publicar un conjunto no verificado.
+## Diferencias/riesgos y tareas pendientes
+
+- La cobertura global de líneas es 25.68%, debajo del objetivo de 70%; solo `EstadoService` llega al umbral entre los módulos medidos.
+- Browser/axe, todos los formularios campo por campo, prueba de DB caída, respaldo/restauración, `EXPLAIN ANALYZE`, arranque frío y límites concretos de los planes Neon/Vercel no quedaron verificados.
+- El limitador de verificación de CI es en memoria por instancia. El benchmark local usa health y catálogo público, sin mutaciones.
+- TypeDoc no pudo instalarse porque el registry npm no respondió; script `docs:api` queda pendiente.
+- npm reportó 21 vulnerabilidades en el árbol instalado. El endpoint de `npm audit` no respondió para confirmar severidad/rutas actualizadas.
+- Lint termina correctamente, pero conserva warnings; E2E emitió advertencias deprecadas por consultas PostgreSQL concurrentes.
+- El índice único parcial de responsable por servicio y el esquema real de Preview deben confirmarse con una conexión de pruebas aislada.
 
 ## Reversión
 
-Antes de aplicar migraciones, respaldar la base de pruebas. La reversión de cambios de vista/UI se hace desplegando el commit anterior; los cambios aditivos de esquema se revierten solo con migraciones `down` compatibles y después de validar dependencias. No eliminar columnas/estados que ya contengan datos. Restauración de respaldo si un `down` no es seguro.
+Para el código, revertir `f771a29` en la rama de desarrollo. Para base de Preview, usar las migraciones `down` solo después de comprobar dependencias; al ser cambios aditivos, conservar columnas/datos existentes. Respaldar antes de aplicar cualquier SQL remoto. No aplicar producción en este punto de control.
 
-## Checklist del punto de control
-
-- [ ] Activar Node y ejecutar build/lint/unit/E2E.
-- [ ] Confirmar base aislada de pruebas y aplicar migraciones/SQL solo a esa base.
-- [ ] Cucumber y matriz de rol/formularios.
-- [ ] Pruebas de navegador y accesibilidad.
-- [ ] Rendimiento y análisis SQL local.
-- [ ] Revisar `git status`, separar cambios anteriores y preparar commit en `desarrollo`.
-- [ ] Push a `origin/desarrollo` y verificación sobre pruebas.
-- [ ] Entregar resultados, SQL de producción y reversión; esperar «OK producción».
-
-## Verificación de desarrollo completada
-
-Destino: PostgreSQL local en `127.0.0.1`, base identificada como la definida por `docker-compose.yml`; las URLs de base externas se eliminaron del proceso de E2E.
-
-- Unitarias backend: 93/93 (14 archivos).
-- E2E PostgreSQL: 46/46 (8 archivos), incluyendo pagos/reservas, disponibilidad, altas y personal/servicio.
-- Build backend y lint: código 0; lint mantiene warnings del repo.
-- Build frontend: Nuxt/Nitro completado (código 0).
-- Validadores frontend: 3/3.
-- No se ejecutó Cucumber ni pruebas de browser; E6 sigue sin mediciones.
-
-Estos resultados son de desarrollo local y no constituyen verificación de pruebas desplegadas ni autorización productiva.
+La producción requiere revisión del PR y el mensaje explícito **«OK producción»** antes de cualquier cambio.
