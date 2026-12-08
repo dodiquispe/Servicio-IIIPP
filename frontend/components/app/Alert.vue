@@ -11,7 +11,7 @@
       </div>
       <div class="contenido">
         <div class="tittle">{{ alert_state.props.value.title }}</div>
-        <div class="body" v-html="alert_state.props.value.text"></div>
+        <div class="body">{{ alert_state.props.value.text }}</div>
         <div class="actions">
           <v-btn variant="elevated" rounded color="info" @click="aceptar()"
             >Aceptar</v-btn
@@ -61,6 +61,7 @@ const aceptar = () => {
     }
     .body {
       font-weight: lighter !important;
+      white-space: pre-line;
     }
     .actions {
       margin: 1rem 1rem;

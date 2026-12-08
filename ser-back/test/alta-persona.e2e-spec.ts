@@ -5,6 +5,7 @@ import { Test } from '@nestjs/testing';
 import { getDataSourceToken } from '@nestjs/typeorm';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import 'reflect-metadata';
 
 describe('Validaciones GraphQL de admisión y altas de personal', () => {
   const crearPersonaAlta = vi.fn(() => ({ id: 'persona-test' }));
@@ -20,6 +21,8 @@ describe('Validaciones GraphQL de admisión y altas de personal', () => {
       import(new URL('../dist/seguridad/usuario/usuario.resolver.js', import.meta.url).href),
       import(new URL('../dist/seguridad/usuario/usuario.service.js', import.meta.url).href),
     ]);
+    const personaServiceToken = Reflect.getMetadata('design:paramtypes', PersonaResolver)?.[0] ?? PersonaService;
+    const usuarioServiceToken = Reflect.getMetadata('design:paramtypes', UsuarioResolver)?.[0] ?? UsuarioService;
     const module = await Test.createTestingModule({
       imports: [GraphQLModule.forRoot({
         driver: ApolloDriver, autoSchemaFile: true,
@@ -27,8 +30,8 @@ describe('Validaciones GraphQL de admisión y altas de personal', () => {
       })],
       providers: [
         PersonaResolver, UsuarioResolver,
-        { provide: PersonaService, useValue: { crearPersonaAlta, create } },
-        { provide: UsuarioService, useValue: { createWithPersonAndRole } },
+        { provide: personaServiceToken, useValue: { crearPersonaAlta, create } },
+        { provide: usuarioServiceToken, useValue: { createWithPersonAndRole } },
         { provide: getDataSourceToken('services'), useValue: {} },
       ],
     }).compile();

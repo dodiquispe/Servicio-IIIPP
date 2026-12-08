@@ -5,22 +5,31 @@ import { EstadoReserva } from './atencion.enums.js';
 import { appointmentHasStarted, isConfirmedForAttendance } from './citas-rules.js';
 
 describe('Citas role and attendance rules', () => {
-  it('limits simulated payment to Secretariat', () => {
-    const roles = Reflect.getMetadata(REQUIRED_ROLES_KEY, CitasResolver.prototype.confirmarPagoSimulado);
-    expect(roles).toEqual(['secretaria']);
+  it('limits manual payment to Administrator', () => {
+    const roles = Reflect.getMetadata(REQUIRED_ROLES_KEY, CitasResolver.prototype.registrarPagoManual);
+    expect(roles).toEqual(['administrador']);
   });
 
-  it('rejects simulated payment for every other requested role', () => {
-    for (const role of ['administrador', 'coordinador', 'responsable', 'practicante']) {
-      expect(hasRequiredRole([role], ['secretaria'])).toBe(false);
+  it('rejects manual payment for every non-administrator role', () => {
+    for (const role of ['secretaria', 'coordinador', 'responsable', 'practicante']) {
+      expect(hasRequiredRole([role], ['administrador'])).toBe(false);
     }
-    expect(hasRequiredRole(['Secretaría'], ['secretaria'])).toBe(true);
-    expect(hasRequiredRole(['subsecretaria'], ['secretaria'])).toBe(false);
+    expect(hasRequiredRole(['Administrador'], ['administrador'])).toBe(true);
+    expect(hasRequiredRole(['subadministrador'], ['administrador'])).toBe(false);
   });
 
-  it('limits attendance mutation to responsible and practitioner', () => {
+  it('allows only the administrator to change payment and administrative states', () => {
+    expect(Reflect.getMetadata(REQUIRED_ROLES_KEY, CitasResolver.prototype.cambiarEstadoGestion)).toEqual(['administrador']);
+    expect(Reflect.getMetadata(REQUIRED_ROLES_KEY, CitasResolver.prototype.registrarPagoManual)).toEqual(['administrador']);
+    expect(Reflect.getMetadata(REQUIRED_ROLES_KEY, CitasResolver.prototype.pagosReserva)).toEqual(['secretaria']);
+    for (const role of ['secretaria', 'coordinador', 'responsable', 'practicante']) {
+      expect(hasRequiredRole([role], ['administrador'])).toBe(false);
+    }
+  });
+
+  it('limits attendance mutation to responsible only', () => {
     const roles = Reflect.getMetadata(REQUIRED_ROLES_KEY, CitasResolver.prototype.marcarAsistencia);
-    expect(roles).toEqual(['responsable', 'practicante']);
+    expect(roles).toEqual(['responsable']);
   });
 
   it('allows attendance only for confirmed reservations', () => {

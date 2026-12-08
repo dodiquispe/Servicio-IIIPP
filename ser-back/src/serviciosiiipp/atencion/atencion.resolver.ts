@@ -13,7 +13,6 @@ import { ForbiddenException } from '@nestjs/common';
 import { PacientesAdministracionArgs } from './dto/pacientes-administracion.args.js';
 import { ReporteAtencionesArgs, AgendaResponsableArgs, AgendaResponsableOrderArgs } from './dto/administracion.args.js';
 import {
-  CambiarEstadoReservaInput,
   CerrarExpedienteInput,
   CreateBloqueAgendaInput,
   CreateExpedienteInput,
@@ -22,7 +21,6 @@ import {
   CreateReservaPublicaInput,
   CreateSesionInput,
   ReasignarExpedienteInput,
-  SolicitarVerificacionPagoInput,
 } from './dto/atencion.input.js';
 import { BloqueAgenda } from './entities/bloque-agenda.entity.js';
 import { Expediente } from './entities/expediente.entity.js';
@@ -39,11 +37,7 @@ import {
 } from './atencion.service.js';
 import { Public, Roles } from '../../seguridad/auth/graphql-auth.decorator.js';
 import type { AuthenticatedRequest } from '../../seguridad/auth/graphql-auth.guard.js';
-import {
-  EstadoPago,
-  EstadoReserva,
-  ResultadoReagendamiento,
-} from './atencion.enums.js';
+import { ResultadoReagendamiento } from './atencion.enums.js';
 
 interface GraphqlContext {
   req: AuthenticatedRequest;
@@ -74,30 +68,9 @@ class PublicBlockedDate {
 }
 
 @ObjectType()
-class EstadoPagoReservaOutput {
-  @Field(() => EstadoPago, { nullable: true })
-  estado_pago: EstadoPago | null;
-
-  @Field(() => EstadoReserva)
-  estado_reserva: EstadoReserva;
-
-  @Field()
-  tiene_comprobante: boolean;
-}
-
-@ObjectType()
-class ComprobantePagoOutput {
-  @Field()
-  mime_type: string;
-
-  @Field()
-  base64: string;
-}
-
-@ObjectType()
 class ReservaPublicaOutput implements ReservaPublicaResult {
-  @Field(() => Expediente)
-  expediente: Expediente;
+  @Field(() => Expediente, { nullable: true })
+  expediente: Expediente | null;
 
   @Field(() => Reserva)
   reserva: Reserva;
@@ -136,6 +109,7 @@ class ServiceWorkloadReportOutput implements ServiceWorkloadReport {
 @ObjectType()
 class AgendaWeekEventOutput implements AgendaWeekEvent {
   @Field() id: string;
+  @Field(() => String, { nullable: true }) id_cita: string | null;
   @Field() tipo_evento: 'CITA' | 'BLOQUE';
   @Field() fecha: string;
   @Field() hora_inicio: string;
@@ -350,12 +324,6 @@ export class AtencionResolver {
     return this.atencionService.findReservas(desde, hasta, idProfesional);
   }
 
-  @Query(() => [Reserva])
-  @Roles('secretaria')
-  pagosPendientesVerificacion(): Promise<Reserva[]> {
-    return this.atencionService.findPagosPendientesVerificacion();
-  }
-
   @Query(() => [HorarioDisponible])
   @Public()
   horariosDisponibles(
@@ -368,6 +336,7 @@ export class AtencionResolver {
       fecha,
       undefined,
       idPersona,
+      60,
     );
   }
 
@@ -386,26 +355,6 @@ export class AtencionResolver {
     @Args('id_persona', { nullable: true }) idPersona?: string,
   ): Promise<PublicBlockedDate[]> {
     return this.atencionService.fechasBloqueadasReserva(idServicio, desde, hasta, idPersona);
-  }
-
-  @Query(() => EstadoPagoReservaOutput)
-  @Public()
-  estadoPagoReserva(
-    @Args('id_reserva') idReserva: string,
-  ): Promise<
-    Pick<Reserva, 'estado_pago' | 'estado_reserva'> & {
-      tiene_comprobante: boolean;
-    }
-  > {
-    return this.atencionService.estadoPagoReserva(idReserva);
-  }
-
-  @Query(() => ComprobantePagoOutput, { nullable: true })
-  @Roles('secretaria', 'coordinador', 'administrador')
-  comprobantePagoReserva(
-    @Args('id_reserva') idReserva: string,
-  ): Promise<ComprobantePagoOutput | null> {
-    return this.atencionService.comprobantePagoReserva(idReserva);
   }
 
   @Query(() => [Reagendamiento])
@@ -457,7 +406,7 @@ export class AtencionResolver {
   }
 
   @Mutation(() => Expediente)
-  @Roles('responsable', 'coordinador', 'administrador')
+  @Roles('responsable')
   asignarExpedientePracticante(
     @Args('input') input: ReasignarExpedienteInput,
     @Context() context: GraphqlContext,
@@ -465,8 +414,18 @@ export class AtencionResolver {
     return this.atencionService.assignCaseToPractitioner(input, context.req.user!.sub, context.req.user!.roles);
   }
 
+  @Query(() => [AgendaProfessionalOptionOutput])
+  @Roles('responsable')
+  practicantesDisponiblesParaExpediente(
+    @Args('id', { type: () => String }) id: string,
+    @Context() context: GraphqlContext,
+  ): Promise<AgendaProfessionalOption[]> {
+    const actor = context.req.user!;
+    return this.citasService.candidatosParaExpediente(id, actor.sub, actor.roles);
+  }
+
   @Mutation(() => Expediente)
-  @Roles('responsable', 'coordinador', 'administrador')
+  @Roles('responsable')
   removeExpediente(@Args('id') id: string): Promise<Expediente> {
     return this.atencionService.softRemoveExpediente(id);
   }
@@ -493,34 +452,8 @@ export class AtencionResolver {
     return this.atencionService.createReservaPublica(input);
   }
 
-  @Mutation(() => Reserva)
-  @Roles('responsable', 'practicante', 'secretaria', 'coordinador', 'administrador')
-  cambiarEstadoReserva(
-    @Args('input') input: CambiarEstadoReservaInput,
-    @Context() context: GraphqlContext,
-  ): Promise<Reserva> {
-    return this.atencionService.updateEstadoReserva(
-      input,
-      context.req.user!.sub,
-    );
-  }
-
-  @Mutation(() => Reserva)
-  @Public()
-  solicitarVerificacionPago(
-    @Args('input') input: SolicitarVerificacionPagoInput,
-  ): Promise<Reserva> {
-    return this.atencionService.solicitarVerificacionPago(input);
-  }
-
-  @Mutation(() => Reserva)
-  @Roles('secretaria', 'coordinador', 'administrador')
-  verificarPagoReserva(@Args('id') id: string, @Context() ctx: GraphqlContext): Promise<Reserva> {
-    return this.citasService.verificarPagoReserva(id, ctx.req.user!.sub);
-  }
-
   @Mutation(() => Reagendamiento)
-  @Roles('secretaria', 'coordinador', 'administrador')
+  @Roles('administrador')
   createReagendamiento(
     @Args('input') input: CreateReagendamientoInput,
     @Context() context: GraphqlContext,

@@ -1,0 +1,47 @@
+{
+  "target": "loopback",
+  "mode": "load",
+  "recorded_at": "2026-12-08T23:43:17.223Z",
+  "note": "Solo lecturas /health y serviciosDisponiblesReserva; las mutaciones se omiten para no persistir reservas ficticias en la base local compartida.",
+  "runs": [
+    {
+      "label": "flujo_lectura_20vus_5min",
+      "connections": 20,
+      "duration_seconds": 300,
+      "requests": {
+        "average": 974.58,
+        "mean": 974.58,
+        "stddev": 372.07,
+        "min": 190,
+        "max": 1888,
+        "total": 292374,
+        "p0_001": 190,
+        "p0_01": 190,
+        "p0_1": 190,
+        "p1": 253,
+        "p2_5": 296,
+        "p10": 462,
+        "p25": 693,
+        "p50": 995,
+        "p75": 1277,
+        "p90": 1460,
+        "p97_5": 1582,
+        "p99": 1773,
+        "p99_9": 1888,
+        "p99_99": 1888,
+        "p99_999": 1888,
+        "sent": 292394
+      },
+      "latency_ms": {
+        "average": 20.02,
+        "median": 16.0165,
+        "p95": 47.4722,
+        "p99": 75.9611
+      },
+      "errors": 0,
+      "timeouts": 0,
+      "non2xx": 0,
+      "throughput_bytes_sec": 396169.82
+    }
+  ]
+}

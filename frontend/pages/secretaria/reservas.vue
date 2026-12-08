@@ -11,7 +11,7 @@
       {{ error }}
     </v-alert>
     <v-alert type="info" variant="tonal" class="mb-4">
-      La verificación de pagos y datos de factura se realiza en la vista de pagos.
+      Esta vista permite consultar reservas. Los estados de pago se gestionan únicamente desde Administración.
     </v-alert>
 
     <CommonCrudTable
@@ -49,43 +49,6 @@
       <template #hora_inicio="{ item }">
         {{ item.hora_inicio.slice(0, 5) }}
       </template>
-      <template #estado_reserva="{ item }">
-        <v-chip
-          size="small"
-          :color="item.estado_reserva === 'CONFIRMADA' ? 'success' : 'primary'"
-          variant="tonal"
-        >
-          {{ item.estado_reserva === "CONFIRMADA" ? "Exitosa" : "Por confirmar" }}
-        </v-chip>
-      </template>
-      <template #acciones="{ item }">
-        <v-btn v-if="['RESERVADA', 'PENDIENTE_PAGO'].includes(String(item.estado_reserva)) && item.estado_pago !== 'PAGADO'" size="small" variant="tonal" color="primary" :loading="confirmando === item.id" @click="pagoSimulado(item)">Pago simulado</v-btn>
-        <v-btn
-          v-if="item.estado_reserva === 'RESERVADA' && item.canal === 'PRESENCIAL'"
-          size="small"
-          color="success"
-          variant="flat"
-          class="table-action-btn"
-          prepend-icon="mdi-check"
-          :loading="confirmando === item.id"
-          @click="confirmarReserva(item)"
-        >
-          Confirmar reserva
-        </v-btn>
-        <span
-          v-else-if="item.canal === 'WEB' && item.estado_pago === 'PENDIENTE'"
-          class="text-medium-emphasis"
-        >
-          Pago por verificar
-        </span>
-        <span
-          v-else-if="item.canal === 'WEB' && item.estado_pago !== 'PAGADO'"
-          class="text-medium-emphasis"
-        >
-          Pago pendiente
-        </span>
-        <span v-else class="text-medium-emphasis">Confirmada</span>
-      </template>
     </CommonCrudTable>
   </v-container>
 </template>
@@ -109,13 +72,13 @@ interface Reserva extends CrudRecord {
       primer_apellido: string | null;
       segundo_apellido: string | null;
     };
-  };
+  } | null;
+  persona: { nombres: string; primer_apellido: string | null; segundo_apellido: string | null };
 }
 
 const { $service } = useNuxtApp();
 const reservas = ref<Reserva[]>([]);
 const cargando = ref(false);
-const confirmando = ref("");
 const error = ref("");
 const headers = [
   { title: "Paciente", key: "paciente", crearColumna: true },
@@ -124,25 +87,9 @@ const headers = [
   { title: "Fecha", key: "fecha", crearColumna: true },
   { title: "Hora", key: "hora_inicio", crearColumna: true },
   { title: "Estado", key: "estado_reserva", crearColumna: true },
-  { title: "Acciones", key: "acciones", sortable: false },
 ];
 
 onMounted(() => void cargarReservas());
-
-async function pagoSimulado(item: CrudRecord) {
-  confirmando.value = String(item.id); error.value = '';
-  try {
-    const pending = await $service.graphql<{ pagosReserva: { id: string; estado: { descripcion: string } }[] }>({ query: 'query($id: String!) { pagosReserva(idReserva: $id) { id estado { descripcion } } }', variables: { id: item.id } });
-    let idPago = pending.pagosReserva.find(p => p.estado.descripcion === 'PENDIENTE')?.id;
-    if (!idPago) {
-      const result = await $service.graphql<{ iniciarPago: { id: string } }>({ query: 'mutation($id: String!) { iniciarPago(idReserva: $id) { id } }', variables: { id: item.id } });
-      idPago = result.iniciarPago.id;
-    }
-    await $service.graphql({ query: 'mutation($id: String!) { confirmarPagoSimulado(idPago: $id) { id estado { descripcion } } }', variables: { id: idPago } });
-    await cargarReservas();
-  } catch (e) { error.value = e instanceof Error ? e.message : 'No se pudo confirmar el pago simulado'; }
-  finally { confirmando.value = ''; }
-}
 
 async function cargarReservas() {
   cargando.value = true;
@@ -150,10 +97,6 @@ async function cargarReservas() {
   try {
     const result = await $service.graphql<{ reservas: Reserva[] }>({
       query: $querys.staff.reservasSecretaria,
-      variables: {
-        desde: localDate(new Date()),
-        hasta: localDate(addDays(new Date(), 90)),
-      },
     });
     reservas.value = result.reservas;
   } catch (requestError) {
@@ -166,44 +109,11 @@ async function cargarReservas() {
   }
 }
 
-async function confirmarReserva(reserva: Reserva) {
-  confirmando.value = reserva.id;
-  error.value = "";
-  try {
-    const result = await $service.graphql<{
-      cambiarEstadoReserva: { estado_reserva: string };
-    }>({
-      query: $querys.staff.confirmarReserva,
-      variables: {
-        input: { id: reserva.id, estado_reserva: "CONFIRMADA" },
-      },
-    });
-    reserva.estado_reserva = result.cambiarEstadoReserva.estado_reserva;
-  } catch (requestError) {
-    error.value =
-      requestError instanceof Error
-        ? requestError.message
-        : "No se pudo confirmar la reserva.";
-  } finally {
-    confirmando.value = "";
-  }
-}
-
 function nombrePaciente(reserva: Reserva) {
-  const persona = reserva.expediente.persona;
+  const persona = reserva.persona;
   return [persona.nombres, persona.primer_apellido, persona.segundo_apellido]
     .filter(Boolean)
     .join(" ");
-}
-
-function localDate(date: Date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-}
-
-function addDays(date: Date, count: number) {
-  const result = new Date(date);
-  result.setDate(result.getDate() + count);
-  return result;
 }
 
 function formatoFecha(date: string) {

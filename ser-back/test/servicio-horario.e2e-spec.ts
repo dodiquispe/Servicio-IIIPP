@@ -58,7 +58,7 @@ describe('Servicio y horario integrados (PostgreSQL)', () => {
       expect(savedSchedules[0]).toMatchObject({ id_dia: monday!.id, hora_inicio: '09:00:00', hora_fin: '12:00:00' });
 
       const date = nextMonday(boliviaDate(new Date()));
-      await expect(atencion.disponibilidad(serviceId, date)).rejects.toThrow('aún no tiene un responsable asignado');
+      await expect(atencion.disponibilidad(serviceId, date)).rejects.toThrow('Este servicio no tiene un responsable activo.');
 
       const responsible = await db.getRepository(Usuario).findOneByOrFail({ id_estado: 1 });
       const role = await db.getRepository(Rol).findOneByOrFail({ descripcion: 'Responsable', id_estado: 1 });

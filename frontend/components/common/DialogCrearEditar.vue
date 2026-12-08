@@ -129,6 +129,12 @@
                   :rules="rulesFor(input)"
                   :required="input.required"
                 />
+                <EstadoCatalogoSelect
+                  v-else-if="input.type === 'estado_catalogo'"
+                  v-model="formData[input.field] as string | null"
+                  :label="input.descripcion"
+                  :tipo="input.parametro?.startsWith('$') ? String(formData[input.parametro.slice(1)] ?? '') : input.parametro ?? ''"
+                />
                 <PracticanteSelect
                   v-else-if="input.type === 'practicante'"
                   v-model="formData[input.field] as string | null"
@@ -243,6 +249,7 @@ import GeneroSelect from "~/components/common/Fields/GeneroSelect.vue";
 import ExtensionSelect from "~/components/common/Fields/ExtensionSelect.vue";
 import ReferenciaInstitucionalSelect from "~/components/common/Fields/ReferenciaInstitucionalSelect.vue";
 import EstadoCasoSelect from "~/components/common/Fields/EstadoCasoSelect.vue";
+import EstadoCatalogoSelect from "~/components/common/Fields/EstadoCatalogoSelect.vue";
 import PracticanteSelect from "~/components/common/Fields/PracticanteSelect.vue";
 import PacienteSelect from "~/components/common/Fields/PacienteSelect.vue";
 import RolSelect from "~/components/common/Fields/RolSelect.vue";

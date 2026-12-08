@@ -8,6 +8,7 @@ import { DataSource, getMetadataArgsStorage, IsNull } from 'typeorm';
 import type { QueryRunner } from 'typeorm';
 import { randomUUID, scryptSync } from 'node:crypto';
 import request from 'supertest';
+import { databaseOptions } from '../src/database/database-options.js';
 import { UsuarioService } from '../src/seguridad/usuario/usuario.service.js';
 import { UsuarioResolver } from '../src/seguridad/usuario/usuario.resolver.js';
 import { Usuario } from '../src/seguridad/usuario/entities/usuario.entity.js';
@@ -57,7 +58,7 @@ describe('Administración: permisos, credenciales, catálogos y trazabilidad', (
   }
 
   beforeAll(async () => {
-    ds = new DataSource({ type: 'postgres', host: process.env.DB_HOST, port: Number(process.env.DB_PORT ?? 5432), username: process.env.DB_USERNAME, password: process.env.DB_PASSWORD, database: process.env.DB_NAME,
+    ds = new DataSource({ ...databaseOptions(),
       entities: [...new Set(getMetadataArgsStorage().tables.map((table) => table.target).filter((target) => typeof target === 'function'))] as Function[], synchronize: false });
     await ds.initialize();
     runner = ds.createQueryRunner(); await runner.connect(); await runner.startTransaction();

@@ -5,9 +5,11 @@ import { Test } from '@nestjs/testing';
 import { DataSource, EntitySchema } from 'typeorm';
 import type { QueryRunner } from 'typeorm';
 import request from 'supertest';
+import { databaseOptions } from '../src/database/database-options.js';
 import { ServicioService } from '../src/serviciosiiipp/servicio/servicio.service.js';
 import { ServicioResolver } from '../src/serviciosiiipp/servicio/servicio.resolver.js';
-import type { Servicio } from '../src/serviciosiiipp/servicio/entities/servicio.entity.js';
+import { Servicio } from '../src/serviciosiiipp/servicio/entities/servicio.entity.js';
+import { Horario } from '../src/serviciosiiipp/horario/entities/horario.entity.js';
 
 // A connection-local table exercises the real service and PostgreSQL without
 // changing application records or running application migrations.
@@ -25,13 +27,7 @@ describe('Filtros individuales y validaciones GraphQL / PostgreSQL', () => {
 
   beforeAll(async () => {
     connection = new DataSource({
-      type: 'postgres',
-      host: process.env.DB_HOST,
-      port: Number(process.env.DB_PORT ?? 5432),
-      username: process.env.DB_USERNAME,
-      password: process.env.DB_PASSWORD,
-      database: process.env.DB_NAME,
-      synchronize: false,
+      ...databaseOptions(),
       entities: [
         new EntitySchema({
           name: 'GlobalSearchFixture',
@@ -64,9 +60,20 @@ describe('Filtros individuales y validaciones GraphQL / PostgreSQL', () => {
              ('3', 'Coincidencia C', 'Inactivo', 2),
              ('4', 'Coincidencia D', 'Eliminado', 3),
              ('5', 'Literal %_', 'Consulta con comodines literales', 1)`);
-    service = new ServicioService(
-      runner.manager.getRepository<Servicio>('GlobalSearchFixture'),
-    );
+    const fixtureRepository = runner.manager.getRepository<Servicio>('GlobalSearchFixture');
+    const fixtureScheduleRepository = { find: async () => [] };
+    const fixtureManager = {
+      getRepository: (target: unknown) => {
+        if (target === Servicio) return fixtureRepository;
+        if (target === Horario) return fixtureScheduleRepository;
+        return runner.manager.getRepository(target as never);
+      },
+    };
+    const fixtureDataSource = {
+      manager: fixtureManager,
+      transaction: <T>(callback: (manager: typeof fixtureManager) => Promise<T>) => callback(fixtureManager),
+    } as unknown as DataSource;
+    service = new ServicioService(fixtureRepository, fixtureDataSource);
     const module = await Test.createTestingModule({
       imports: [
         GraphQLModule.forRoot<ApolloDriverConfig>({
@@ -155,6 +162,7 @@ describe('Filtros individuales y validaciones GraphQL / PostgreSQL', () => {
     descripcion: 'Consulta',
     capacidad_simultanea: 1,
     duracion_sesion_min: 16,
+    horarios: [],
   };
 
   it.each([15, 15.5, 0, -1, 16.5, undefined, null])(
@@ -225,17 +233,16 @@ describe('Filtros individuales y validaciones GraphQL / PostgreSQL', () => {
     });
   });
 
-  it('devuelve un mensaje claro ante creaciones simultáneas duplicadas', async () => {
-    const results = await Promise.allSettled([
-      service.create(valid),
-      service.create(valid),
-    ]);
-    expect(
-      results.filter((result) => result.status === 'fulfilled'),
-    ).toHaveLength(1);
-    const rejected = results.find((result) => result.status === 'rejected');
-    expect(
-      rejected && rejected.status === 'rejected' && rejected.reason.message,
-    ).toContain('Ya existe un servicio activo');
+  it('traduce a un mensaje claro una carrera protegida por el índice único', async () => {
+    await service.create(valid);
+    const validateUniqueName = Reflect.get(service, 'validateUniqueName');
+    Reflect.set(service, 'validateUniqueName', async () => undefined);
+    try {
+      await expect(service.create(valid)).rejects.toThrow(
+        'Ya existe un servicio activo con el nombre',
+      );
+    } finally {
+      Reflect.set(service, 'validateUniqueName', validateUniqueName);
+    }
   });
 });

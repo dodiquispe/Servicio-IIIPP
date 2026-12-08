@@ -73,7 +73,7 @@
                 :error-messages="erroresAlta.complemento"
                 :maxlength="reglasPersona.complemento.max"
                 :counter="true"
-                label="Complemento"
+                label="Complemento (opcional)"
               />
             </v-col>
             <v-col cols="12" sm="3">
@@ -89,9 +89,10 @@
                 v-model="fechaNacimiento"
                 data-alta="fecha_nacimiento"
                 :error-messages="erroresAlta.fecha_nacimiento"
-                :maxlength="reglasPersona.fecha_nacimiento.max"
-                counter
-                label="Fecha de nacimiento (AAAA-MM-DD) *"
+                type="date"
+                :min="fechaMinimaNacimiento"
+                :max="fechaMaximaNacimiento"
+                label="Fecha de nacimiento *"
               />
             </v-col>
             <v-col cols="12" sm="4">
@@ -176,6 +177,8 @@ import {
   avisoErroresAlta,
   enfocarAlta,
   erroresApiAlta,
+  fechaMinimaNacimiento,
+  hoyLaPaz,
   normalizarDatoPersona,
   reglasPersona,
   validarAlta,
@@ -226,12 +229,14 @@ const registroGuardado = ref(false);
 const error = ref("");
 
 const fechaNacimiento = ref("");
+const ayer = new Date(hoyLaPaz() + "T00:00:00Z");
+ayer.setUTCDate(ayer.getUTCDate() - 1);
+const fechaMaximaNacimiento = ayer.toISOString().slice(0, 10);
 const erroresAlta = ref<Record<string, string>>({});
 
-async function crearPaciente() {
-  error.value = "";
+const datosAlta = computed(() => {
   const a = admision.value;
-  const datos = {
+  return {
     nombres: a.nombres,
     primer_apellido: a.primer_apellido,
     segundo_apellido: a.segundo_apellido,
@@ -245,11 +250,25 @@ async function crearPaciente() {
     id_expedito: a.id_expedito,
     id_institucion_referencia: idInstitucionReferencia.value,
   };
-  erroresAlta.value = validarAlta(datos, [
-    "id_expedito",
-    "id_genero",
-    "id_institucion_referencia",
-  ]);
+});
+const seleccionesAlta = ["id_expedito", "id_genero", "id_institucion_referencia"];
+
+watch(datosAlta, (actual, anterior) => {
+  const errores = validarAlta(actual, seleccionesAlta);
+  for (const campo of Object.keys(actual) as (keyof typeof actual)[]) {
+    if (actual[campo] === anterior[campo]) continue;
+    const errorCampo = errores[campo];
+    if (errorCampo) erroresAlta.value[campo] = errorCampo;
+    else delete erroresAlta.value[campo];
+  }
+});
+
+/** Valida los campos y guarda el registro inicial. */
+async function crearPaciente() {
+  error.value = "";
+  const a = admision.value;
+  const datos = datosAlta.value;
+  erroresAlta.value = validarAlta(datos, seleccionesAlta);
   if (Object.keys(erroresAlta.value).length) {
     error.value = avisoErroresAlta(erroresAlta.value);
     await enfocarAlta(erroresAlta.value);

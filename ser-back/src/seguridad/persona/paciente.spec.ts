@@ -3,6 +3,7 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { PersonaService } from './persona.service.js';
 import { CreatePacienteInput } from './dto/create-paciente.input.js';
+import { VerificarCarnetArgs } from './dto/create-persona.input.js';
 
 const input = {
   nombres: 'Paciente', nro_documento: '123456', id_genero: 1,
@@ -12,7 +13,11 @@ const input = {
 describe('Registro de pacientes', () => {
   it.each([
     ['1234567890', true],
-    ['12345678901', false],
+    ['01234', true],
+    ['123456789012', true],
+    ['1234567890123', false],
+    ['1234', false],
+    ['A1234', false],
     ['', false],
     ["1' OR 1=1", false],
   ])('valida el CI %j', async (nro_documento, valido) => {
@@ -39,5 +44,18 @@ describe('Registro de pacientes', () => {
     const create = vi.spyOn(service, 'create');
     await expect(service.createPaciente(input as CreatePacienteInput, 'actor')).rejects.toThrow('género activo');
     expect(create).not.toHaveBeenCalled();
+  });
+});
+
+describe('Verificación pública de CI', () => {
+  it.each(['1234', '1234567890123', 'A1234', ' 12345', "1' OR 1=1 --", '<script>'])(
+    'rechaza %j',
+    async (nro_documento) => {
+      expect(await validate(plainToInstance(VerificarCarnetArgs, { nro_documento }))).not.toHaveLength(0);
+    },
+  );
+
+  it.each(['01234', '123456789012'])('admite %s', async (nro_documento) => {
+    expect(await validate(plainToInstance(VerificarCarnetArgs, { nro_documento }))).toHaveLength(0);
   });
 });

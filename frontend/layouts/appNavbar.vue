@@ -11,32 +11,7 @@
       <v-tooltip activator="parent" location="bottom"> Recargar esta pagina </v-tooltip>
       <v-icon icon="mdi-reload" />
     </v-btn>
-    <v-menu v-if="esSecretaria" location="bottom end">
-      <template #activator="{ props }">
-        <v-btn v-bind="props" icon aria-label="Notificaciones de pagos">
-          <v-badge
-            v-if="pagosPendientes.length"
-            :content="pagosPendientes.length"
-            color="error"
-            floating
-          >
-            <v-icon icon="mdi-bell" />
-          </v-badge>
-          <v-icon v-else icon="mdi-bell" />
-        </v-btn>
-      </template>
-      <v-list min-width="300">
-        <v-list-subheader>Verificaciones de pago</v-list-subheader>
-        <v-list-item
-          v-if="pagosPendientes.length"
-          :title="`${pagosPendientes.length} pago(s) pendiente(s)`"
-          subtitle="Hay comprobantes que requieren revisión"
-          to="/secretaria/pagos"
-        />
-        <v-list-item v-else title="No hay pagos pendientes de verificar" />
-      </v-list>
-    </v-menu>
-    <v-btn v-else icon aria-label="Notificaciones">
+    <v-btn icon aria-label="Notificaciones">
       <v-icon icon="mdi-bell" />
     </v-btn>
     <AppToggleTheme />
@@ -105,15 +80,9 @@ import {
   useUserSession,
 } from "~/utils/session";
 import type { ServiceAssignment } from "~/utils/session";
-import { $querys } from "~/utils/querys.graphql";
 
 const session = useUserSession();
 const { $service } = useNuxtApp();
-const esSecretaria = computed(() =>
-  sessionHasRole(session.roles.value, "secretaria"),
-);
-const pagosPendientes = ref<Array<{ id: string; fecha: string; hora_inicio: string }>>([]);
-let intervaloNotificaciones: ReturnType<typeof setInterval> | undefined;
 const assignments = ref<ServiceAssignment[]>([]);
 const data_user = computed(() => session.usuario.value ?? {});
 const user = computed(() => ({
@@ -135,13 +104,6 @@ const cargo = computed(() => {
   return assignment ? `${role} de ${assignment.servicio.servicio}` : role;
 });
 onMounted(async () => {
-  if (esSecretaria.value) {
-    void cargarPagosPendientes();
-    intervaloNotificaciones = setInterval(
-      () => void cargarPagosPendientes(),
-      30_000,
-    );
-  }
   if (!sessionHasRole(session.roles.value, "responsable") && !sessionHasRole(session.roles.value, "practicante")) return;
   try {
     const result = await $service.graphql<{ misServicios: ServiceAssignment[] }>({
@@ -152,20 +114,6 @@ onMounted(async () => {
     assignments.value = [];
   }
 });
-onBeforeUnmount(() => {
-  if (intervaloNotificaciones) clearInterval(intervaloNotificaciones);
-});
-
-async function cargarPagosPendientes() {
-  try {
-    const result = await $service.graphql<{
-      pagosPendientesVerificacion: Array<{ id: string; fecha: string; hora_inicio: string }>;
-    }>({ query: $querys.staff.pagosPendientesVerificacion });
-    pagosPendientes.value = result.pagosPendientesVerificacion;
-  } catch {
-    // A temporary notification failure should not disrupt the toolbar.
-  }
-}
 const nombreCompleto = computed(() => {
   const persona = data_user.value.persona;
   if (!persona) return data_user.value.nombre_usuario ?? "Usuario";

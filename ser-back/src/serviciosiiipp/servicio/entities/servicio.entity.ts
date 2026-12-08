@@ -33,6 +33,10 @@ export class Servicio {
   @Field(() => Int)
   duracion_sesion_min: number;
 
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: true })
+  @Field(() => String, { nullable: true })
+  monto_base: string | null;
+
   @Column({ type: 'int', nullable: false })
   @Field((type) => Int)
   id_estado: number;

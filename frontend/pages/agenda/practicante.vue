@@ -72,6 +72,7 @@ import { sessionHasRole } from "~/utils/session";
 
 interface AgendaEvent {
   id: string;
+  id_cita: string | null;
   tipo_evento: "CITA" | "BLOQUE";
   fecha: string;
   hora_inicio: string;
@@ -234,11 +235,12 @@ function canMark(event: AgendaEvent): boolean {
     ["Confirmada", "PAGADA", "AGENDADA", "EN_ATENCION", "REAGENDADA"].includes(event.estado);
 }
 async function markAttendance(event: AgendaEvent, status: "ASISTIO" | "NO_ASISTIO"): Promise<void> {
-  const id = event.id.replace(/^reserva:/, "");
+  if (!event.id_cita) return;
+  const id = event.id_cita;
   marking.value = id;
   detailError.value = "";
   try {
-    await $service.graphql({ query: $querys.staff.cambiarEstadoReserva, variables: { input: { id, estado_reserva: status } } });
+    await $service.graphql({ query: `mutation($id: String!, $asistio: Boolean!) { marcarAsistencia(idCita: $id, asistio: $asistio) { id } }`, variables: { id, asistio: status === 'ASISTIO' } });
     detailOpen.value = false;
     await loadWeek();
   } catch (cause) {

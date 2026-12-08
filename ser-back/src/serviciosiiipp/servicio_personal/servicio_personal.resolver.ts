@@ -5,6 +5,7 @@ import { CreateServicioPersonalInput } from './dto/create-servicio_personal.inpu
 import { UpdateServicioPersonalInput } from './dto/update-servicio_personal.input.js';
 import { AssignStaffInput } from './dto/assign-staff.input.js';
 import { Roles } from '../../seguridad/auth/graphql-auth.decorator.js';
+import { Usuario } from '../../seguridad/usuario/entities/usuario.entity.js';
 import type { AuthenticatedRequest } from '../../seguridad/auth/graphql-auth.guard.js';
 
 interface GraphqlContext {
@@ -30,6 +31,12 @@ export class ServicioPersonalResolver {
   @Roles('responsable', 'administrador', 'coordinador')
   findAll(@Context() context: GraphqlContext): Promise<ServicioPersonal[]> {
     return this.servicioPersonalService.findAll(context.req.user!.sub);
+  }
+
+  @Query(() => [Usuario], { name: 'responsablesDisponibles' })
+  @Roles('administrador', 'coordinador')
+  responsablesDisponibles(): Promise<Usuario[]> {
+    return this.servicioPersonalService.responsablesDisponibles();
   }
 
   @Query(() => [ServicioPersonal], { name: 'misServicios' })

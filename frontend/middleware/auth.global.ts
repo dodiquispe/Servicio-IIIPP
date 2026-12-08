@@ -5,7 +5,6 @@ const publicRoutes = new Set([
   "/reserva/admision",
   "/reserva",
   "/reserva/confirmacion",
-  "/pago",
   "/auth/login",
   "/contacto",
 ]);

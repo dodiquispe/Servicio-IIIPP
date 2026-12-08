@@ -121,7 +121,7 @@ export function validateReservationDate(
     throw new BadRequestException('La fecha y hora de reserva no son válidas');
   }
 
-  if (appointment.valueOf() <= now.getTime()) {
-    throw new BadRequestException('No se puede reservar en una fecha u hora pasada');
+  if (appointment.valueOf() < now.getTime() + 60 * 60_000) {
+    throw new BadRequestException('La cita debe empezar al menos 60 minutos después de ahora');
   }
 }

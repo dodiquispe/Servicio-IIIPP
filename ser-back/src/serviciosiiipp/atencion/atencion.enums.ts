@@ -21,6 +21,7 @@ export enum EstadoReserva {
   REAGENDADA = 'Reagendada',
   CANCELADA = 'Cancelada',
   PENDIENTE_PAGO = 'Pendiente de pago',
+  EXPIRADA = 'Expirada',
 }
 
 export enum CanalReserva {

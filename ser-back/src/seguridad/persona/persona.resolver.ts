@@ -8,6 +8,7 @@ import {
   ObjectType,
   Context,
 } from '@nestjs/graphql';
+import { HttpException, HttpStatus } from '@nestjs/common';
 import { PersonaService } from './persona.service.js';
 import { Persona } from './entities/persona.entity.js';
 import { CreatePersonaInput, VerificarCarnetArgs } from './dto/create-persona.input.js';
@@ -19,6 +20,7 @@ import { PersonaArgs, PersonaOrderArgs } from './args/persona.args.js';
 import { Public, Roles } from '../auth/graphql-auth.decorator.js';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
+import { WindowRateLimiter } from '../../security/window-rate-limiter.js';
 
 @ObjectType()
 class AdmisionGuardada {
@@ -30,15 +32,6 @@ class AdmisionGuardada {
 class PersonaReservable {
   @Field()
   id: string;
-
-  @Field()
-  nombres: string;
-
-  @Field(() => String, { nullable: true })
-  primer_apellido: string | null;
-
-  @Field(() => String, { nullable: true })
-  segundo_apellido: string | null;
 
   @Field()
   esPaciente: boolean;
@@ -56,6 +49,7 @@ class PersonasPage {
 @Resolver(() => Persona)
 @Roles('responsable', 'administrador', 'coordinador')
 export class PersonaResolver {
+  private readonly carnetRateLimiter = new WindowRateLimiter(20, 15 * 60_000);
   constructor(
     private readonly personaService: PersonaService,
     @InjectDataSource('services')
@@ -98,7 +92,11 @@ export class PersonaResolver {
   @Public()
   async personaPorCarnet(
     @Args() { nro_documento }: VerificarCarnetArgs,
+    @Context() context: { req: AuthenticatedRequest & { ip?: string } },
   ): Promise<PersonaReservable | null> {
+    if (!this.carnetRateLimiter.consume(context.req.ip ?? 'unknown')) {
+      throw new HttpException('Se alcanzó el límite de verificaciones de carnet; intente más tarde', HttpStatus.TOO_MANY_REQUESTS);
+    }
     const person = await this.personaService.findOneByCarnet(nro_documento);
     if (!person) return null;
     const [patientStatus] = await this.dataSource.query(
@@ -111,9 +109,6 @@ export class PersonaResolver {
     ) as [{ esPaciente: boolean }];
     return {
       id: person.id,
-      nombres: person.nombres,
-      primer_apellido: person.primer_apellido ?? null,
-      segundo_apellido: person.segundo_apellido ?? null,
       esPaciente: patientStatus.esPaciente,
     };
   }

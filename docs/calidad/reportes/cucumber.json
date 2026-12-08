@@ -1,0 +1,673 @@
+[
+  {
+    "description": "  Verifica reglas del sistema contra el backend compilado y la base local de desarrollo.",
+    "elements": [
+      {
+        "description": "",
+        "id": "verificar-ci;acepta-ci-válido-y-rechaza-caracteres-no-numéricos",
+        "keyword": "Escenario",
+        "line": 5,
+        "name": "Acepta CI válido y rechaza caracteres no numéricos",
+        "steps": [
+          {
+            "result": {
+              "status": "passed",
+              "duration": 484300
+            },
+            "arguments": [],
+            "keyword": "Dado ",
+            "line": 6,
+            "name": "que el destino es la base PostgreSQL local de desarrollo",
+            "match": {
+              "location": "test\\bdd\\steps\\iiipp.steps.ts:47"
+            }
+          },
+          {
+            "result": {
+              "status": "passed",
+              "duration": 411099
+            },
+            "arguments": [],
+            "keyword": "Cuando ",
+            "line": 7,
+            "name": "evalúo \"verificar_ci\"",
+            "match": {
+              "location": "test\\bdd\\steps\\iiipp.steps.ts:51"
+            }
+          },
+          {
+            "result": {
+              "status": "passed",
+              "duration": 5625200
+            },
+            "arguments": [],
+            "keyword": "Entonces ",
+            "line": 8,
+            "name": "la regla del flujo se cumple y el dato ficticio permanece como dato",
+            "match": {
+              "location": "test\\bdd\\steps\\iiipp.steps.ts:53"
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      }
+    ],
+    "id": "verificar-ci",
+    "line": 2,
+    "keyword": "Característica",
+    "name": "Verificar CI",
+    "tags": [],
+    "uri": "test\\bdd\\features\\01-verificar-ci.feature"
+  },
+  {
+    "description": "  Verifica reglas del sistema contra el backend compilado y la base local de desarrollo.",
+    "elements": [
+      {
+        "description": "",
+        "id": "registro-de-persona;exige-los-campos-requeridos-y-valida-el-formato-de-persona",
+        "keyword": "Escenario",
+        "line": 5,
+        "name": "Exige los campos requeridos y valida el formato de persona",
+        "steps": [
+          {
+            "result": {
+              "status": "passed",
+              "duration": 133699
+            },
+            "arguments": [],
+            "keyword": "Dado ",
+            "line": 6,
+            "name": "que el destino es la base PostgreSQL local de desarrollo",
+            "match": {
+              "location": "test\\bdd\\steps\\iiipp.steps.ts:47"
+            }
+          },
+          {
+            "result": {
+              "status": "passed",
+              "duration": 139199
+            },
+            "arguments": [],
+            "keyword": "Cuando ",
+            "line": 7,
+            "name": "evalúo \"registro\"",
+            "match": {
+              "location": "test\\bdd\\steps\\iiipp.steps.ts:51"
+            }
+          },
+          {
+            "result": {
+              "status": "passed",
+              "duration": 5440099
+            },
+            "arguments": [],
+            "keyword": "Entonces ",
+            "line": 8,
+            "name": "la regla del flujo se cumple y el dato ficticio permanece como dato",
+            "match": {
+              "location": "test\\bdd\\steps\\iiipp.steps.ts:53"
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      }
+    ],
+    "id": "registro-de-persona",
+    "line": 2,
+    "keyword": "Característica",
+    "name": "Registro de persona",
+    "tags": [],
+    "uri": "test\\bdd\\features\\02-registro.feature"
+  },
+  {
+    "description": "  Verifica reglas del sistema contra el backend compilado y la base local de desarrollo.",
+    "elements": [
+      {
+        "description": "",
+        "id": "reserva-con-comprobante;conserva-el-pago-y-la-reserva-como-operaciones-del-flujo-administrativo",
+        "keyword": "Escenario",
+        "line": 5,
+        "name": "Conserva el pago y la reserva como operaciones del flujo administrativo",
+        "steps": [
+          {
+            "result": {
+              "status": "passed",
+              "duration": 94199
+            },
+            "arguments": [],
+            "keyword": "Dado ",
+            "line": 6,
+            "name": "que el destino es la base PostgreSQL local de desarrollo",
+            "match": {
+              "location": "test\\bdd\\steps\\iiipp.steps.ts:47"
+            }
+          },
+          {
+            "result": {
+              "status": "passed",
+              "duration": 117000
+            },
+            "arguments": [],
+            "keyword": "Cuando ",
+            "line": 7,
+            "name": "evalúo \"reserva_comprobante\"",
+            "match": {
+              "location": "test\\bdd\\steps\\iiipp.steps.ts:51"
+            }
+          },
+          {
+            "result": {
+              "status": "passed",
+              "duration": 7847700
+            },
+            "arguments": [],
+            "keyword": "Entonces ",
+            "line": 8,
+            "name": "la regla del flujo se cumple y el dato ficticio permanece como dato",
+            "match": {
+              "location": "test\\bdd\\steps\\iiipp.steps.ts:53"
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      }
+    ],
+    "id": "reserva-con-comprobante",
+    "line": 2,
+    "keyword": "Característica",
+    "name": "Reserva con comprobante",
+    "tags": [],
+    "uri": "test\\bdd\\features\\03-reserva-comprobante.feature"
+  },
+  {
+    "description": "  Verifica reglas del sistema contra el backend compilado y la base local de desarrollo.",
+    "elements": [
+      {
+        "description": "",
+        "id": "cambio-de-estado-por-administrador;solo-el-administrador-registra-pagos-y-cambia-estados-de-gestión",
+        "keyword": "Escenario",
+        "line": 5,
+        "name": "Solo el Administrador registra pagos y cambia estados de gestión",
+        "steps": [
+          {
+            "result": {
+              "status": "passed",
+              "duration": 145000
+            },
+            "arguments": [],
+            "keyword": "Dado ",
+            "line": 6,
+            "name": "que el destino es la base PostgreSQL local de desarrollo",
+            "match": {
+              "location": "test\\bdd\\steps\\iiipp.steps.ts:47"
+            }
+          },
+          {
+            "result": {
+              "status": "passed",
+              "duration": 124699
+            },
+            "arguments": [],
+            "keyword": "Cuando ",
+            "line": 7,
+            "name": "evalúo \"cambio_estado\"",
+            "match": {
+              "location": "test\\bdd\\steps\\iiipp.steps.ts:51"
+            }
+          },
+          {
+            "result": {
+              "status": "passed",
+              "duration": 2705199
+            },
+            "arguments": [],
+            "keyword": "Entonces ",
+            "line": 8,
+            "name": "la regla del flujo se cumple y el dato ficticio permanece como dato",
+            "match": {
+              "location": "test\\bdd\\steps\\iiipp.steps.ts:53"
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      }
+    ],
+    "id": "cambio-de-estado-por-administrador",
+    "line": 2,
+    "keyword": "Característica",
+    "name": "Cambio de estado por Administrador",
+    "tags": [],
+    "uri": "test\\bdd\\features\\04-cambio-estado.feature"
+  },
+  {
+    "description": "  Verifica reglas del sistema contra el backend compilado y la base local de desarrollo.",
+    "elements": [
+      {
+        "description": "",
+        "id": "agenda-del-responsable;permite-consulta-de-agenda-al-responsable-y-rechaza-roles-administrativos-ajenos",
+        "keyword": "Escenario",
+        "line": 5,
+        "name": "Permite consulta de agenda al Responsable y rechaza roles administrativos ajenos",
+        "steps": [
+          {
+            "result": {
+              "status": "passed",
+              "duration": 138999
+            },
+            "arguments": [],
+            "keyword": "Dado ",
+            "line": 6,
+            "name": "que el destino es la base PostgreSQL local de desarrollo",
+            "match": {
+              "location": "test\\bdd\\steps\\iiipp.steps.ts:47"
+            }
+          },
+          {
+            "result": {
+              "status": "passed",
+              "duration": 137299
+            },
+            "arguments": [],
+            "keyword": "Cuando ",
+            "line": 7,
+            "name": "evalúo \"agenda_responsable\"",
+            "match": {
+              "location": "test\\bdd\\steps\\iiipp.steps.ts:51"
+            }
+          },
+          {
+            "result": {
+              "status": "passed",
+              "duration": 2231499
+            },
+            "arguments": [],
+            "keyword": "Entonces ",
+            "line": 8,
+            "name": "la regla del flujo se cumple y el dato ficticio permanece como dato",
+            "match": {
+              "location": "test\\bdd\\steps\\iiipp.steps.ts:53"
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      }
+    ],
+    "id": "agenda-del-responsable",
+    "line": 2,
+    "keyword": "Característica",
+    "name": "Agenda del Responsable",
+    "tags": [],
+    "uri": "test\\bdd\\features\\05-agenda-responsable.feature"
+  },
+  {
+    "description": "  Verifica reglas del sistema contra el backend compilado y la base local de desarrollo.",
+    "elements": [
+      {
+        "description": "",
+        "id": "asignación-al-practicante;solo-el-responsable-asigna-el-caso-a-un-practicante-disponible",
+        "keyword": "Escenario",
+        "line": 5,
+        "name": "Solo el Responsable asigna el caso a un Practicante disponible",
+        "steps": [
+          {
+            "result": {
+              "status": "passed",
+              "duration": 111499
+            },
+            "arguments": [],
+            "keyword": "Dado ",
+            "line": 6,
+            "name": "que el destino es la base PostgreSQL local de desarrollo",
+            "match": {
+              "location": "test\\bdd\\steps\\iiipp.steps.ts:47"
+            }
+          },
+          {
+            "result": {
+              "status": "passed",
+              "duration": 107700
+            },
+            "arguments": [],
+            "keyword": "Cuando ",
+            "line": 7,
+            "name": "evalúo \"asignacion_practicante\"",
+            "match": {
+              "location": "test\\bdd\\steps\\iiipp.steps.ts:51"
+            }
+          },
+          {
+            "result": {
+              "status": "passed",
+              "duration": 3371399
+            },
+            "arguments": [],
+            "keyword": "Entonces ",
+            "line": 8,
+            "name": "la regla del flujo se cumple y el dato ficticio permanece como dato",
+            "match": {
+              "location": "test\\bdd\\steps\\iiipp.steps.ts:53"
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      }
+    ],
+    "id": "asignación-al-practicante",
+    "line": 2,
+    "keyword": "Característica",
+    "name": "Asignación al Practicante",
+    "tags": [],
+    "uri": "test\\bdd\\features\\06-asignacion-practicante.feature"
+  },
+  {
+    "description": "  Verifica reglas del sistema contra el backend compilado y la base local de desarrollo.",
+    "elements": [
+      {
+        "description": "",
+        "id": "registro-de-sesión;permite-registrar-sesión-al-responsable-y-al-practicante",
+        "keyword": "Escenario",
+        "line": 5,
+        "name": "Permite registrar sesión al Responsable y al Practicante",
+        "steps": [
+          {
+            "result": {
+              "status": "passed",
+              "duration": 168499
+            },
+            "arguments": [],
+            "keyword": "Dado ",
+            "line": 6,
+            "name": "que el destino es la base PostgreSQL local de desarrollo",
+            "match": {
+              "location": "test\\bdd\\steps\\iiipp.steps.ts:47"
+            }
+          },
+          {
+            "result": {
+              "status": "passed",
+              "duration": 122900
+            },
+            "arguments": [],
+            "keyword": "Cuando ",
+            "line": 7,
+            "name": "evalúo \"sesion\"",
+            "match": {
+              "location": "test\\bdd\\steps\\iiipp.steps.ts:51"
+            }
+          },
+          {
+            "result": {
+              "status": "passed",
+              "duration": 2894399
+            },
+            "arguments": [],
+            "keyword": "Entonces ",
+            "line": 8,
+            "name": "la regla del flujo se cumple y el dato ficticio permanece como dato",
+            "match": {
+              "location": "test\\bdd\\steps\\iiipp.steps.ts:53"
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      }
+    ],
+    "id": "registro-de-sesión",
+    "line": 2,
+    "keyword": "Característica",
+    "name": "Registro de sesión",
+    "tags": [],
+    "uri": "test\\bdd\\features\\07-sesion.feature"
+  },
+  {
+    "description": "  Verifica reglas del sistema contra el backend compilado y la base local de desarrollo.",
+    "elements": [
+      {
+        "description": "",
+        "id": "cierre-del-expediente;solo-el-responsable-puede-cerrar-un-expediente",
+        "keyword": "Escenario",
+        "line": 5,
+        "name": "Solo el Responsable puede cerrar un expediente",
+        "steps": [
+          {
+            "result": {
+              "status": "passed",
+              "duration": 149999
+            },
+            "arguments": [],
+            "keyword": "Dado ",
+            "line": 6,
+            "name": "que el destino es la base PostgreSQL local de desarrollo",
+            "match": {
+              "location": "test\\bdd\\steps\\iiipp.steps.ts:47"
+            }
+          },
+          {
+            "result": {
+              "status": "passed",
+              "duration": 121100
+            },
+            "arguments": [],
+            "keyword": "Cuando ",
+            "line": 7,
+            "name": "evalúo \"cierre\"",
+            "match": {
+              "location": "test\\bdd\\steps\\iiipp.steps.ts:51"
+            }
+          },
+          {
+            "result": {
+              "status": "passed",
+              "duration": 2908299
+            },
+            "arguments": [],
+            "keyword": "Entonces ",
+            "line": 8,
+            "name": "la regla del flujo se cumple y el dato ficticio permanece como dato",
+            "match": {
+              "location": "test\\bdd\\steps\\iiipp.steps.ts:53"
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      }
+    ],
+    "id": "cierre-del-expediente",
+    "line": 2,
+    "keyword": "Característica",
+    "name": "Cierre del expediente",
+    "tags": [],
+    "uri": "test\\bdd\\features\\08-cierre.feature"
+  },
+  {
+    "description": "  Verifica reglas del sistema contra el backend compilado y la base local de desarrollo.",
+    "elements": [
+      {
+        "description": "",
+        "id": "responsable-por-servicio;coordinador-y-administrador-administran-responsables-por-servicio",
+        "keyword": "Escenario",
+        "line": 5,
+        "name": "Coordinador y Administrador administran responsables por servicio",
+        "steps": [
+          {
+            "result": {
+              "status": "passed",
+              "duration": 144899
+            },
+            "arguments": [],
+            "keyword": "Dado ",
+            "line": 6,
+            "name": "que el destino es la base PostgreSQL local de desarrollo",
+            "match": {
+              "location": "test\\bdd\\steps\\iiipp.steps.ts:47"
+            }
+          },
+          {
+            "result": {
+              "status": "passed",
+              "duration": 153699
+            },
+            "arguments": [],
+            "keyword": "Cuando ",
+            "line": 7,
+            "name": "evalúo \"responsable_servicio\"",
+            "match": {
+              "location": "test\\bdd\\steps\\iiipp.steps.ts:51"
+            }
+          },
+          {
+            "result": {
+              "status": "passed",
+              "duration": 2848700
+            },
+            "arguments": [],
+            "keyword": "Entonces ",
+            "line": 8,
+            "name": "la regla del flujo se cumple y el dato ficticio permanece como dato",
+            "match": {
+              "location": "test\\bdd\\steps\\iiipp.steps.ts:53"
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      }
+    ],
+    "id": "responsable-por-servicio",
+    "line": 2,
+    "keyword": "Característica",
+    "name": "Responsable por servicio",
+    "tags": [],
+    "uri": "test\\bdd\\features\\09-responsable-servicio.feature"
+  },
+  {
+    "description": "  Verifica reglas del sistema contra el backend compilado y la base local de desarrollo.",
+    "elements": [
+      {
+        "description": "",
+        "id": "mínimo-privilegio;rechaza-operaciones-fuera-de-los-roles-declarados",
+        "keyword": "Escenario",
+        "line": 5,
+        "name": "Rechaza operaciones fuera de los roles declarados",
+        "steps": [
+          {
+            "result": {
+              "status": "passed",
+              "duration": 197599
+            },
+            "arguments": [],
+            "keyword": "Dado ",
+            "line": 6,
+            "name": "que el destino es la base PostgreSQL local de desarrollo",
+            "match": {
+              "location": "test\\bdd\\steps\\iiipp.steps.ts:47"
+            }
+          },
+          {
+            "result": {
+              "status": "passed",
+              "duration": 151600
+            },
+            "arguments": [],
+            "keyword": "Cuando ",
+            "line": 7,
+            "name": "evalúo \"minimo_privilegio\"",
+            "match": {
+              "location": "test\\bdd\\steps\\iiipp.steps.ts:51"
+            }
+          },
+          {
+            "result": {
+              "status": "passed",
+              "duration": 3484599
+            },
+            "arguments": [],
+            "keyword": "Entonces ",
+            "line": 8,
+            "name": "la regla del flujo se cumple y el dato ficticio permanece como dato",
+            "match": {
+              "location": "test\\bdd\\steps\\iiipp.steps.ts:53"
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      }
+    ],
+    "id": "mínimo-privilegio",
+    "line": 2,
+    "keyword": "Característica",
+    "name": "Mínimo privilegio",
+    "tags": [],
+    "uri": "test\\bdd\\features\\10-minimo-privilegio.feature"
+  },
+  {
+    "description": "  Verifica reglas del sistema contra el backend compilado y la base local de desarrollo.",
+    "elements": [
+      {
+        "description": "",
+        "id": "rechazo-de-inyección;trata-las-cadenas-de-ataque-como-datos-y-no-como-sql-ejecutable",
+        "keyword": "Escenario",
+        "line": 5,
+        "name": "Trata las cadenas de ataque como datos y no como SQL ejecutable",
+        "steps": [
+          {
+            "result": {
+              "status": "passed",
+              "duration": 131699
+            },
+            "arguments": [],
+            "keyword": "Dado ",
+            "line": 6,
+            "name": "que el destino es la base PostgreSQL local de desarrollo",
+            "match": {
+              "location": "test\\bdd\\steps\\iiipp.steps.ts:47"
+            }
+          },
+          {
+            "result": {
+              "status": "passed",
+              "duration": 174700
+            },
+            "arguments": [],
+            "keyword": "Cuando ",
+            "line": 7,
+            "name": "evalúo \"rechazo_inyeccion\"",
+            "match": {
+              "location": "test\\bdd\\steps\\iiipp.steps.ts:51"
+            }
+          },
+          {
+            "result": {
+              "status": "passed",
+              "duration": 4879499
+            },
+            "arguments": [],
+            "keyword": "Entonces ",
+            "line": 8,
+            "name": "la regla del flujo se cumple y el dato ficticio permanece como dato",
+            "match": {
+              "location": "test\\bdd\\steps\\iiipp.steps.ts:53"
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      }
+    ],
+    "id": "rechazo-de-inyección",
+    "line": 2,
+    "keyword": "Característica",
+    "name": "Rechazo de inyección",
+    "tags": [],
+    "uri": "test\\bdd\\features\\11-rechazo-inyeccion.feature"
+  }
+]

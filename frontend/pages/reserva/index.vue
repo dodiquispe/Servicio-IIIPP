@@ -32,6 +32,11 @@
         required
       />
 
+      <div class="d-flex flex-wrap ga-4">
+        <v-text-field v-model="reserva.nit_factura" label="NIT (opcional)" inputmode="numeric" maxlength="50" />
+        <v-text-field v-model="reserva.razon_social_factura" label="Razón social (opcional)" minlength="2" maxlength="100" />
+      </div>
+
       <h2 class="text-h6 mt-4 mb-3">Selecciona un día</h2>
       <div class="date-picker">
         <v-btn
@@ -140,11 +145,7 @@
           <p>
             <strong>IMPORTANTE:</strong> Verifica el servicio, la fecha y el horario antes de confirmar tu reserva.
           </p>
-          <p class="mt-4">
-            Si el formulario se registró correctamente, aparecerá una ventana
-            de <strong>CONFIRMACIÓN DE RESERVA EXITOSA</strong>. La confirmación
-            de pago será revisada por secretaría.
-          </p>
+          <p class="mt-4">Al registrarse, verás el comprobante de tu reserva.</p>
         </v-card-text>
         <v-card-actions class="px-6 pb-5">
           <v-spacer />
@@ -176,7 +177,7 @@ interface HorarioDisponible {
 }
 
 interface ReservaPublicaCreada {
-  expediente: { id: string; codigo_caso: string };
+  expediente: { id: string; codigo_caso: string } | null;
   reserva: {
     id: string;
     fecha: string;
@@ -202,6 +203,8 @@ const reserva = useState("reserva-datos", () => ({
   id_servicio: "",
   fecha: "",
   motivo_consulta: "",
+  nit_factura: "",
+  razon_social_factura: "",
 }));
 const confirmacion = useState("reserva-confirmacion", () => ({
   id_reserva: "",
@@ -212,8 +215,6 @@ const confirmacion = useState("reserva-confirmacion", () => ({
   hora_fin: "",
   nit_factura: "",
   razon_social_factura: "",
-  estado_pago: "",
-  tiene_comprobante: false,
 }));
 const servicioSeleccionado = ref<{ id: string; servicio: string } | null>(null);
 const horarios = ref<HorarioDisponible[]>([]);
@@ -240,7 +241,7 @@ const days = computed(() => {
   }> = [];
   const [year, month, day] = localDate(new Date()).split("-").map(Number);
   const firstDay = new Date(Date.UTC(year!, month! - 1, day!));
-  for (let offset = 0; offset < Math.max(30, dateOffset.value + 14); offset += 1) {
+  for (let offset = 0; offset < Math.max(14, dateOffset.value + 14); offset += 1) {
     const date = new Date(firstDay);
     date.setUTCDate(firstDay.getUTCDate() + offset);
     result.push({
@@ -345,10 +346,7 @@ function selectDay(date: string) {
 }
 
 function changeDatePage(direction: -1 | 1) {
-  dateOffset.value = Math.min(
-    Math.max(dateOffset.value + direction * 7, 0),
-    Math.max(days.value.length - 7, 0),
-  );
+  dateOffset.value = Math.max(dateOffset.value + direction * 7, 0);
 }
 
 function continuar() {
@@ -381,27 +379,26 @@ async function crearReserva() {
         input: {
           id_persona: admision.value.id_persona,
           id_servicio: selectedService.id,
-          id_profesional: selectedSlot.id_profesional,
           fecha: reserva.value.fecha,
           hora_inicio: selectedSlot.hora_inicio,
           motivo_consulta: reserva.value.motivo_consulta.trim(),
+          nit_factura: reserva.value.nit_factura.trim() || null,
+          razon_social_factura: reserva.value.razon_social_factura.trim() || null,
         },
       },
     });
     const booking = result.createReservaPublica.reserva;
     confirmacion.value = {
       id_reserva: booking.id,
-      codigo_caso: result.createReservaPublica.expediente.codigo_caso,
+      codigo_caso: result.createReservaPublica.expediente?.codigo_caso ?? "",
       servicio: selectedService.servicio,
       fecha: booking.fecha,
       hora_inicio: booking.hora_inicio,
       hora_fin: booking.hora_fin,
-      nit_factura: "",
-      razon_social_factura: "",
-      estado_pago: "PENDIENTE",
-      tiene_comprobante: false,
+      nit_factura: reserva.value.nit_factura.trim(),
+      razon_social_factura: reserva.value.razon_social_factura.trim(),
     };
-    await router.push("/pago");
+    await router.push("/reserva/confirmacion");
   } catch (requestError) {
     error.value =
       requestError instanceof Error

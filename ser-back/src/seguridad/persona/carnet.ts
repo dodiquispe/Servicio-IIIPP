@@ -2,16 +2,17 @@ import { BadRequestException } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import { Parametro } from '../../public/parametros/entities/parametro.entity.js';
 
-export const ciMaxLength = 10;
-export const ciPattern = /^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/;
-export const ciLengthMessage = 'El carnet admite como máximo 10 caracteres';
-export const ciFormatMessage = 'El carnet solo admite letras, números y guiones entre ellos';
+import { reglasPersona } from './validacion-alta.js';
+
+export const { min: ciMinLength, max: ciMaxLength, pattern: ciPattern } = reglasPersona.nro_documento;
+export const ciLengthMessage = `El carnet debe tener entre ${ciMinLength} y ${ciMaxLength} dígitos`;
+export const ciFormatMessage = 'El carnet solo admite dígitos';
 
 /** Valida y normaliza el CI antes de utilizarlo en una consulta. */
 export function validarCi(value: string | null | undefined): string {
-  const ci = value?.trim();
+  const ci = value;
   if (!ci) throw new BadRequestException('El carnet de identidad es obligatorio');
-  if (value!.length > ciMaxLength) throw new BadRequestException(ciLengthMessage);
+  if (ci.length < ciMinLength || ci.length > ciMaxLength) throw new BadRequestException(ciLengthMessage);
   if (!ciPattern.test(ci)) throw new BadRequestException(ciFormatMessage);
   return ci;
 }

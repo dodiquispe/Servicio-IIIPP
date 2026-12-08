@@ -8,13 +8,16 @@ const resources = [
   ['Reportes', '/administracion/reportes', 'mdi-chart-box', [0]],
   ['Equipo de trabajo', '/administracion/usuario/equipo-trabajo', 'mdi-account-group', [0]],
   ['Servicios', '/administracion/servicios/servicio', 'mdi-clipboard-list', [0]],
+  ['Reservas y pagos', '/administracion/reservas-pagos', 'mdi-cash-register', [0]],
+  ['Responsables por servicio', '/administracion/responsables-servicio', 'mdi-account-tie', [1]],
+  ['Estados', '/administracion/estados', 'mdi-list-status', [0]],
   ['Roles', '/administracion/seguridad/roles', 'mdi-shield-account', [0]],
   ['Recursos', '/administracion/seguridad/recursos', 'mdi-menu', [0]],
   ['Permisos de rol', '/administracion/seguridad/rolrecursos', 'mdi-lock', [0]],
   ['Pacientes', '/pacientes/general', 'mdi-account-heart', [0]],
   ['Agenda', '/agenda/practicante', 'mdi-calendar', [0, 1, 3, 4]],
-  ['Disponibilidad', '/agenda/disponibilidad', 'mdi-calendar-clock', [3, 4]],
-  ['Asignación', '/asignacion', 'mdi-account-switch', [1]],
+  ['Mi disponibilidad', '/agenda/disponibilidad', 'mdi-calendar-clock', [3, 4]],
+  ['Asignación', '/asignacion', 'mdi-account-switch', [1, 3]],
   ['Agenda de secretaría', '/secretaria/agenda', 'mdi-calendar', [2]],
   ['Reservas', '/secretaria/reservas', 'mdi-calendar-check', [2]],
   ['Reagendamientos', '/secretaria/reagendamientos', 'mdi-calendar-sync', [2]],
@@ -54,7 +57,7 @@ async function seed(): Promise<void> {
 
       for (const [title, path, icon, assignedRoles] of resources) {
         const [existing] = await manager.query(
-          'SELECT id FROM seguridad.recurso WHERE path = $1 AND id_estado = 1 ORDER BY id LIMIT 1',
+          'SELECT id FROM seguridad.recurso WHERE path = $1 AND id_estado = 1 AND _deleted_at IS NULL ORDER BY id LIMIT 1',
           [path],
         );
         const id = existing?.id ?? randomUUID();
@@ -63,12 +66,17 @@ async function seed(): Promise<void> {
             'INSERT INTO seguridad.recurso (id, title, path, icon, id_estado) VALUES ($1, $2, $3, $4, 1)',
             [id, title, path, icon],
           );
+        } else if (path === '/agenda/disponibilidad') {
+          await manager.query(
+            'UPDATE seguridad.recurso SET title = $1, is_menu = true WHERE id = $2 AND (title IS DISTINCT FROM $1 OR NOT is_menu)',
+            [title, id],
+          );
         }
         for (const roleIndex of assignedRoles) {
           await manager.query(
             `INSERT INTO seguridad.rol_recurso (id, id_rol, id_recurso, id_estado)
              SELECT $1, $2::uuid, $3::varchar, 1 WHERE NOT EXISTS (
-               SELECT 1 FROM seguridad.rol_recurso WHERE id_rol = $2::uuid AND id_recurso = $3::varchar
+               SELECT 1 FROM seguridad.rol_recurso WHERE id_rol = $2::uuid AND id_recurso = $3::varchar AND id_estado = 1 AND _deleted_at IS NULL
              )`,
             [randomUUID(), roleIds[roleIndex], id],
           );

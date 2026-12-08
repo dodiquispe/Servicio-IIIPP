@@ -4,7 +4,8 @@ import type { AuthenticatedRequest } from '../../seguridad/auth/graphql-auth.gua
 import { CitasService } from './citas.service.js';
 import { Cita } from './entities/cita.entity.js';
 import { Pago } from './entities/pago.entity.js';
-import { ReagendarCitaInput } from './dto/atencion.input.js';
+import { Reserva } from './entities/reserva.entity.js';
+import { CambiarEstadoGestionInput, RegistrarPagoManualInput } from './dto/atencion.input.js';
 
 type Contexto = { req: AuthenticatedRequest };
 
@@ -20,19 +21,19 @@ export class CitasResolver {
   }
 
   @Query(() => [Pago])
-  @Roles('administrador', 'coordinador', 'secretaria')
+  @Roles('secretaria')
   pagosReserva(@Args('idReserva') id: string) { return this.citas.pagosReserva(id); }
 
   @Mutation(() => Pago)
-  @Roles('administrador', 'coordinador', 'secretaria')
-  iniciarPago(@Args('idReserva') id: string, @Context() ctx: Contexto) {
-    return this.citas.iniciarPago(id, ctx.req.user!.sub);
+  @Roles('administrador')
+  registrarPagoManual(@Args('input') input: RegistrarPagoManualInput, @Context() ctx: Contexto) {
+    return this.citas.registrarPagoManual(input, ctx.req.user!.sub);
   }
 
-  @Mutation(() => Pago)
-  @Roles('secretaria')
-  confirmarPagoSimulado(@Args('idPago') id: string, @Context() ctx: Contexto) {
-    return this.citas.confirmarPagoSimulado(id, ctx.req.user!.sub);
+  @Mutation(() => Reserva)
+  @Roles('administrador')
+  cambiarEstadoGestion(@Args('input') input: CambiarEstadoGestionInput, @Context() ctx: Contexto) {
+    return this.citas.cambiarEstadoGestion(input, ctx.req.user!.sub);
   }
 
   @Mutation(() => Cita)
@@ -43,21 +44,10 @@ export class CitasResolver {
   }
 
   @Mutation(() => Cita)
-  @Roles('responsable', 'practicante')
+  @Roles('responsable')
   marcarAsistencia(@Args('idCita') id: string, @Args('asistio') asistio: boolean, @Context() ctx: Contexto) {
     const user = ctx.req.user!;
     return this.citas.marcarAsistencia(id, asistio, user.sub, user.roles);
   }
 
-  @Mutation(() => Cita)
-  reagendarCita(@Args('idCita') id: string, @Args('datos') datos: ReagendarCitaInput, @Context() ctx: Contexto) {
-    const user = ctx.req.user!;
-    return this.citas.reagendarCita(id, datos, user.sub, user.roles);
-  }
-
-  @Mutation(() => Cita)
-  cancelarCita(@Args('idCita') id: string, @Args('motivo') motivo: string, @Context() ctx: Contexto) {
-    const user = ctx.req.user!;
-    return this.citas.cancelarCita(id, motivo, user.sub, user.roles);
-  }
 }

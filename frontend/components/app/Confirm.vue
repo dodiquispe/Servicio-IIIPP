@@ -20,7 +20,7 @@
         >
           {{ isHoveredDone ? "😯" : isHoveredCancel ? "🙄" : `😑` }}
         </div>
-        <div class="body" v-html="confirm_state.props.value.text"></div>
+        <div class="body">{{ confirm_state.props.value.text }}</div>
         <div class="actions">
           <v-btn
             class="cancel"
@@ -129,6 +129,7 @@ const cancelar = () => {
     }
     .body {
       font-weight: lighter !important;
+      white-space: pre-line;
     }
     .actions {
       margin: 1rem 1rem;

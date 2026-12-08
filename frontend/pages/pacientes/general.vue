@@ -6,12 +6,7 @@
         <h1 class="text-h4">Pacientes general</h1>
       </div>
     </div>
-
-    <v-alert v-if="!canView" type="warning" variant="tonal" class="mb-4">
-      Esta vista está disponible para administración.
-    </v-alert>
-    <template v-else>
-      <v-alert v-if="error" type="error" variant="tonal" class="mb-4">{{ error }}</v-alert>
+    <template>
       <CommonCrudTable
         tabla="expediente"
         titulo="Pacientes"

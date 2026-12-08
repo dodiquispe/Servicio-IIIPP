@@ -16,6 +16,7 @@ import {
 import { Usuario } from '../../seguridad/usuario/entities/usuario.entity.js';
 import { SysToken } from '../../seguridad/usuario/entities/sys-token.entity.js';
 import { UsuarioRol } from '../../seguridad/usuario_rol/entities/usuario_rol.entity.js';
+import { AccountActivity } from '../../seguridad/usuario/entities/account-activity.entity.js';
 import { CreateServicioPersonalInput } from './dto/create-servicio_personal.input.js';
 import { UpdateServicioPersonalInput } from './dto/update-servicio_personal.input.js';
 import { ServicioPersonal } from './entities/servicio_personal.entity.js';
@@ -36,6 +37,7 @@ export class ServicioPersonalService {
     actorId: string,
   ): Promise<ServicioPersonal> {
     return this.dataSource.transaction(async (manager) => {
+      await this.lockUser(manager, input.id_usuario);
       await this.lockService(manager, input.id_servicio);
       const values = {
         ...input,
@@ -59,6 +61,7 @@ export class ServicioPersonalService {
           ...values,
         }),
       );
+      await this.audit(manager, assignment, actorId, 'ASIGNAR_PERSONAL', null);
       return this.findOneWith(manager, assignment.id);
     });
   }
@@ -105,14 +108,19 @@ export class ServicioPersonalService {
   ): Promise<ServicioPersonal> {
     return this.dataSource.transaction(async (manager) => {
       const repository = manager.getRepository(ServicioPersonal);
-      const current = await repository.findOneBy({ id });
-      if (!current) {
+      const initial = await repository.findOneBy({ id });
+      if (!initial) {
         throw new NotFoundException(
           `No se encontró la asignación con ID ${id}`,
         );
       }
+      const userIds = [...new Set([initial.id_usuario, input.id_usuario ?? initial.id_usuario])].sort();
+      for (const userId of userIds) await this.lockUser(manager, userId);
+      const serviceIds = [...new Set([initial.id_servicio, input.id_servicio ?? initial.id_servicio])].sort();
+      for (const serviceId of serviceIds) await this.lockService(manager, serviceId);
+      const current = await repository.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
+      if (!current) throw new NotFoundException(`No se encontró la asignación con ID ${id}`);
       const updated = { ...current, ...input };
-      await this.lockService(manager, updated.id_servicio);
       this.validateDateRange(updated);
       await this.assertActorMayAssign(
         manager,
@@ -136,6 +144,10 @@ export class ServicioPersonalService {
           today < current.fecha_inicio ? current.fecha_inicio : today;
         current.id_estado = 2;
         await repository.save(current);
+        await this.audit(manager, current, actorId, 'CAMBIAR_ASIGNACION_BAJA', {
+          id_servicio: current.id_servicio, id_usuario: current.id_usuario,
+          id_rol: current.id_rol, fecha_fin: current.fecha_fin, id_estado: 1,
+        });
         const nextAssignment = repository.create({
           ...updated,
           id: randomUUID(),
@@ -145,10 +157,17 @@ export class ServicioPersonalService {
         });
         await this.validateAssignment(manager, nextAssignment);
         const saved = await repository.save(nextAssignment);
+        await this.audit(manager, saved, actorId, 'CAMBIAR_ASIGNACION_ALTA', {
+          id_asignacion_anterior: current.id, estado_anterior: 1,
+        });
         return this.findOneWith(manager, saved.id);
       }
       await this.validateAssignment(manager, updated, id);
       await repository.save(updated);
+      await this.audit(manager, updated, actorId, 'EDITAR_ASIGNACION', {
+        anterior: { id_servicio: current.id_servicio, id_usuario: current.id_usuario, id_rol: current.id_rol, fecha_inicio: current.fecha_inicio, fecha_fin: current.fecha_fin, id_estado: current.id_estado },
+        nuevo: { id_servicio: updated.id_servicio, id_usuario: updated.id_usuario, id_rol: updated.id_rol, fecha_inicio: updated.fecha_inicio, fecha_fin: updated.fecha_fin, id_estado: updated.id_estado },
+      });
       return this.findOneWith(manager, id);
     });
   }
@@ -164,6 +183,7 @@ export class ServicioPersonalService {
   ): Promise<boolean> {
     return this.dataSource.transaction(async (manager) => {
       const users = manager.getRepository(Usuario);
+      await this.lockUser(manager, idUsuario, false);
       const user = await users.findOneBy({ id: idUsuario });
       if (!user || user.id_estado === 3)
         throw new NotFoundException(`No se encontró el usuario ${idUsuario}`);
@@ -209,6 +229,15 @@ export class ServicioPersonalService {
           'Para reactivar a un responsable o practicante use la opción de reactivación con servicio',
         );
       }
+      let affectedAssignments = await manager.getRepository(ServicioPersonal).find({
+        where: { id_usuario: idUsuario, id_estado: 1 },
+      });
+      for (const serviceId of [...new Set(affectedAssignments.map(item => item.id_servicio))].sort()) {
+        await this.lockService(manager, serviceId);
+      }
+      affectedAssignments = await manager.getRepository(ServicioPersonal).find({
+        where: { id_usuario: idUsuario, id_estado: 1 },
+      });
       const now = new Date();
       user.id_estado = active ? 1 : 2;
       user._updated_at = now;
@@ -220,21 +249,17 @@ export class ServicioPersonalService {
             { id_usuario: idUsuario, revocado_en: IsNull() },
             { revocado_en: now },
           );
-        await manager
-          .getRepository(ServicioPersonal)
-          .createQueryBuilder()
-          .update(ServicioPersonal)
-          .set({
-            id_estado: 2,
-            fecha_fin: new Intl.DateTimeFormat('en-CA', {
-              timeZone: 'America/La_Paz',
-              year: 'numeric',
-              month: '2-digit',
-              day: '2-digit',
-            }).format(now),
-          })
-          .where('id_usuario = :idUsuario AND id_estado = 1', { idUsuario })
-          .execute();
+        const endedAt = new Intl.DateTimeFormat('en-CA', {
+          timeZone: 'America/La_Paz', year: 'numeric', month: '2-digit', day: '2-digit',
+        }).format(now);
+        for (const assignment of affectedAssignments) {
+          assignment.id_estado = 2;
+          assignment.fecha_fin = assignment.fecha_inicio > endedAt ? assignment.fecha_inicio : endedAt;
+          await manager.getRepository(ServicioPersonal).save(assignment);
+          await this.audit(manager, assignment, actorId, 'BAJA_ASIGNACION_POR_CUENTA', {
+            estado_anterior: 1, estado_nuevo: 2,
+          });
+        }
         await manager
           .getRepository(UsuarioRol)
           .update(
@@ -249,6 +274,16 @@ export class ServicioPersonalService {
             { id_estado: 1, _updated_at: now },
           );
       }
+      await manager.getRepository(AccountActivity).save({
+        id: randomUUID(), id_usuario: idUsuario, id_actor: actorId,
+        accion: active ? 'ACTIVAR_PERSONAL' : 'DAR_BAJA_PERSONAL',
+        datos: {
+          estado_anterior: active ? 2 : 1,
+          estado_nuevo: active ? 1 : 2,
+          id_asignaciones_finalizadas: active ? [] : affectedAssignments.map(item => item.id),
+        },
+        fecha: now,
+      });
       return true;
     });
   }
@@ -331,11 +366,17 @@ export class ServicioPersonalService {
   ): Promise<ServicioPersonal> {
     return this.dataSource.transaction(async (manager) => {
       const assignments = manager.getRepository(ServicioPersonal);
-      const assignment = await assignments.findOneBy({ id });
-      if (!assignment) {
+      const initial = await assignments.findOneBy({ id });
+      if (!initial) {
         throw new NotFoundException(
           `No se encontró la asignación con ID ${id}`,
         );
+      }
+      await this.lockService(manager, initial.id_servicio);
+      const assignment = await assignments.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
+      if (!assignment) throw new NotFoundException(`No se encontró la asignación con ID ${id}`);
+      if (assignment.id_estado !== 1) {
+        throw new BadRequestException('La asignación ya está dada de baja');
       }
       await this.assertActorMayAssign(
         manager,
@@ -354,57 +395,9 @@ export class ServicioPersonalService {
         today < assignment.fecha_inicio ? assignment.fecha_inicio : today;
       assignment.id_estado = 2;
       await assignments.save(assignment);
-
-      const otherCurrentAssignment = await assignments
-        .createQueryBuilder('assignment')
-        .where('assignment.id_usuario = :userId', {
-          userId: assignment.id_usuario,
-        })
-        .andWhere('assignment.id_rol = :roleId', {
-          roleId: assignment.id_rol,
-        })
-        .andWhere('assignment.id != :id', { id })
-        .andWhere('assignment.id_estado = 1')
-        .andWhere('assignment.fecha_inicio <= :today', { today })
-        .andWhere(
-          '(assignment.fecha_fin IS NULL OR assignment.fecha_fin >= :today)',
-          {
-            today,
-          },
-        )
-        .getOne();
-      if (!otherCurrentAssignment && assignment.id_rol) {
-        await manager
-          .getRepository(UsuarioRol)
-          .createQueryBuilder()
-          .update(UsuarioRol)
-          .set({ id_estado: 2 })
-          .where('id_usuario = :userId AND id_rol = :roleId', {
-            userId: assignment.id_usuario,
-            roleId: assignment.id_rol,
-          })
-          .andWhere('id_estado = 1')
-          .execute();
-      }
-
-      const hasActiveRole = await manager
-        .getRepository(UsuarioRol)
-        .createQueryBuilder('userRole')
-        .innerJoin('userRole.rol', 'role')
-        .where('userRole.id_usuario = :userId', {
-          userId: assignment.id_usuario,
-        })
-        .andWhere('userRole.id_estado = 1')
-        .andWhere('role.id_estado = 1')
-        .getExists();
-      if (!hasActiveRole) {
-        await manager
-          .getRepository(Usuario)
-          .update(
-            { id: assignment.id_usuario },
-            { id_estado: 2, _updated_at: new Date() },
-          );
-      }
+      await this.audit(manager, assignment, actorId, 'DAR_BAJA_ASIGNACION', {
+        estado_anterior: 1, estado_nuevo: 2, fecha_fin: assignment.fecha_fin,
+      });
 
       return this.findOneWith(manager, id);
     });
@@ -427,6 +420,15 @@ export class ServicioPersonalService {
     }
   }
 
+  private async lockUser(manager: EntityManager, userId: string, requireActive = true): Promise<void> {
+    const user = await manager.getRepository(Usuario).findOne({
+      where: { id: userId }, lock: { mode: 'pessimistic_write' },
+    });
+    if (!user || (requireActive && user.id_estado !== 1) || user.id_estado === 3 || user._deleted_at) {
+      throw new NotFoundException(`No se encontró el usuario activo con ID ${userId}`);
+    }
+  }
+
   private async actorRoles(
     manager: EntityManager,
     actorId: string,
@@ -442,6 +444,36 @@ export class ServicioPersonalService {
       .select('role.descripcion', 'descripcion')
       .getRawMany<{ descripcion: string }>();
     return roles.map((role) => normalizeRoleName(role.descripcion));
+  }
+
+  async responsablesDisponibles(): Promise<Usuario[]> {
+    return this.dataSource.getRepository(Usuario).createQueryBuilder('usuario')
+      .innerJoin('usuario.usuario_rol', 'usuarioRol', 'usuarioRol.id_estado = 1')
+      .innerJoin('usuarioRol.rol', 'rol', "rol.id_estado = 1 AND LOWER(rol.descripcion) LIKE '%responsable%'")
+      .leftJoinAndSelect('usuario.persona', 'persona')
+      .where('usuario.id_estado = 1 AND usuario._deleted_at IS NULL')
+      .orderBy('persona.nombres', 'ASC').addOrderBy('persona.primer_apellido', 'ASC')
+      .getMany();
+  }
+
+  private async audit(
+    manager: EntityManager,
+    assignment: Pick<ServicioPersonal, 'id' | 'id_servicio' | 'id_usuario' | 'id_rol' | 'fecha_inicio' | 'fecha_fin' | 'id_estado'>,
+    actorId: string,
+    accion: string,
+    extra: Record<string, unknown> | null,
+  ): Promise<void> {
+    await manager.getRepository(AccountActivity).save({
+      id: randomUUID(), id_usuario: assignment.id_usuario, id_actor: actorId,
+      accion,
+      datos: {
+        id_asignacion: assignment.id, id_servicio: assignment.id_servicio,
+        id_usuario: assignment.id_usuario, id_rol: assignment.id_rol,
+        fecha_inicio: assignment.fecha_inicio, fecha_fin: assignment.fecha_fin,
+        id_estado: assignment.id_estado, ...extra,
+      },
+      fecha: new Date(),
+    });
   }
 
   private async assertActorMayAssign(
@@ -549,6 +581,9 @@ export class ServicioPersonalService {
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
       .toLocaleLowerCase();
+    if (!['responsable', 'practicante', 'secretaria'].some(allowed => roleName.includes(allowed))) {
+      throw new BadRequestException('Solo se puede asignar personal Responsable, Practicante o Secretaria');
+    }
     const isResponsible = roleName.includes('responsable');
 
     const assignments = manager.getRepository(ServicioPersonal);

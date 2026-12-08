@@ -26,7 +26,9 @@ export class EstadoService extends BaseService<Estado> {
   }
 
   async obtenerEstadoId(tipo: string, valor: string, manager: EntityManager = this.dataSource.manager): Promise<number> {
-    const estado = await manager.getRepository(Estado).findOneBy({ tipo, descripcion: valor, id_estado: 1 });
+    const repository = manager.getRepository(Estado);
+    const estado = await repository.findOneBy({ tipo, codigo: valor, id_estado: 1 })
+      ?? await repository.findOneBy({ tipo, descripcion: valor, id_estado: 1 });
     if (!estado) throw new BadRequestException(`Falta el estado ${tipo}: ${valor}`);
     return estado.id;
   }
@@ -134,6 +136,7 @@ export class EstadoService extends BaseService<Estado> {
       });
       if (!estado)
         throw new NotFoundException(`No se encontró el estado con ID ${id}`);
+      const previous = { descripcion: estado.descripcion, tipo: estado.tipo, codigo: estado.codigo, id_estado: estado.id_estado };
       const descripcion = this.validValue(
         input.valor ?? input.descripcion,
       );
@@ -154,7 +157,7 @@ export class EstadoService extends BaseService<Estado> {
       estado.descripcion = descripcion;
       estado.id_estado = input.id_estado;
       const saved = await repository.save(estado);
-      await this.audit(manager, saved, actorId, 'EDITAR_ESTADO');
+      await this.audit(manager, saved, actorId, 'EDITAR_ESTADO', previous);
       return saved;
     });
   }
@@ -176,6 +179,7 @@ export class EstadoService extends BaseService<Estado> {
           'Este estado es reservado por el sistema y no se puede eliminar',
         );
       }
+      const previous = { descripcion: estado.descripcion, tipo: estado.tipo, codigo: estado.codigo, id_estado: estado.id_estado };
 
       const references = await manager.query<
         Array<{
@@ -185,22 +189,13 @@ export class EstadoService extends BaseService<Estado> {
         }>
       >(
         `SELECT n.nspname AS schema_name, c.relname AS table_name, a.attname AS column_name
-       FROM pg_attribute a
-       JOIN pg_class c ON c.oid = a.attrelid
-       JOIN pg_namespace n ON n.oid = c.relnamespace
-       WHERE a.attname = 'id_estado' AND a.attnum > 0 AND NOT a.attisdropped
-         AND c.relkind IN ('r', 'p') AND n.nspname IN ('seguridad', 'serviciosiiipp')
-         AND NOT (n.nspname = 'seguridad' AND c.relname = 'estado')
-       UNION
-       SELECT n.nspname AS schema_name, c.relname AS table_name, a.attname AS column_name
        FROM pg_constraint fk
        JOIN pg_class c ON c.oid = fk.conrelid
        JOIN pg_namespace n ON n.oid = c.relnamespace
        JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = ANY(fk.conkey)
        WHERE fk.contype = 'f'
          AND fk.confrelid = 'seguridad.estado'::regclass
-         AND c.relkind IN ('r', 'p') AND n.nspname IN ('seguridad', 'serviciosiiipp')
-         AND NOT (n.nspname = 'seguridad' AND c.relname = 'estado')`,
+         AND c.relkind IN ('r', 'p') AND n.nspname IN ('seguridad', 'serviciosiiipp')`,
       );
       for (const reference of references) {
         const schemaName = reference.schema_name.replace(/"/g, '""');
@@ -219,7 +214,7 @@ export class EstadoService extends BaseService<Estado> {
 
       estado.id_estado = 3;
       const saved = await repository.save(estado);
-      await this.audit(manager, saved, actorId, 'BAJA_ESTADO');
+      await this.audit(manager, saved, actorId, 'BAJA_ESTADO', previous);
       return saved;
     });
   }
@@ -242,6 +237,7 @@ export class EstadoService extends BaseService<Estado> {
       .toLowerCase();
     return (
       [1, 2, 3].includes(estado.id) ||
+      Boolean(estado.codigo) ||
       ['activo', 'inactivo', 'eliminado', 'eliminada', 'baja'].some((value) =>
         name.includes(value),
       )
@@ -281,6 +277,7 @@ export class EstadoService extends BaseService<Estado> {
     estado: Estado,
     actorId: string,
     accion: string,
+    previous?: Record<string, unknown>,
   ): Promise<void> {
     await manager.getRepository(AccountActivity).save({
       id: randomUUID(),
@@ -292,6 +289,8 @@ export class EstadoService extends BaseService<Estado> {
         valor: estado.descripcion,
         tipo: estado.tipo,
         id_estado: estado.id_estado,
+        estado_anterior: previous ?? null,
+        estado_nuevo: { descripcion: estado.descripcion, tipo: estado.tipo, codigo: estado.codigo, id_estado: estado.id_estado },
       },
       fecha: new Date(),
     });

@@ -116,6 +116,17 @@ describe('EstadoService', () => {
     expect(repository.save).not.toHaveBeenCalled();
   });
 
+  it('protege los estados base identificados por código aunque su id sea posterior', async () => {
+    const { service, repository } = setup();
+    repository.findOne.mockResolvedValue(Object.assign(new Estado(), {
+      id: 50, codigo: 'PAGADO', descripcion: 'Pagado', tipo: 'ESTADO_PAGO', id_estado: 1,
+    }));
+    await expect(service.update(50, { id: 50, valor: 'Pago confirmado', id_estado: 1 }, 'admin'))
+      .rejects.toThrow('reservado por el sistema');
+    await expect(service.remove(50, 'admin')).rejects.toThrow('reservado por el sistema');
+    expect(repository.save).not.toHaveBeenCalled();
+  });
+
   it('realiza la baja lógica y la audita', async () => {
     const { service, repository, audit } = setup();
     repository.findOne.mockResolvedValue(

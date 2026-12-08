@@ -8,10 +8,10 @@
         <div class="d-flex flex-wrap ga-1">
           <v-btn size="small" variant="tonal" :disabled="busy || !open(item)" @click="asistencia(item, true)">Asistió</v-btn>
           <v-btn size="small" variant="tonal" :disabled="busy || !open(item)" @click="asistencia(item, false)">No asistió</v-btn>
-          <v-btn size="small" variant="tonal" :disabled="busy" @click="editar(item, 'reagendar')">Reagendar</v-btn>
+          <v-btn v-if="item.estado_texto === 'NO_ASISTIO'" size="small" variant="tonal" :disabled="busy" @click="editar(item, 'reagendar')">Reagendar</v-btn>
           <v-btn size="small" variant="tonal" :disabled="busy || !open(item)" @click="editar(item, 'practicante')">Asignar practicante</v-btn>
-          <v-btn size="small" variant="tonal" :disabled="busy || !open(item)" @click="editar(item, 'cancelar')">Cancelar</v-btn>
-          <v-btn size="small" variant="tonal" :disabled="item.estado_texto !== 'ATENDIDA'" :to="`/pacientes/${item.id_expediente}/historial?id_reserva=${item.id_reserva}`">Registrar sesión</v-btn>
+          <v-btn v-if="isAdmin" size="small" variant="tonal" :disabled="busy || !open(item)" @click="editar(item, 'cancelar')">Cancelar</v-btn>
+          <v-btn size="small" variant="tonal" :disabled="!['ASISTIO', 'ATENDIDA'].includes(item.estado_texto)" :to="`/pacientes/${item.id_expediente}/historial?id_reserva=${item.id_reserva}`">Registrar sesión</v-btn>
           <v-btn size="small" variant="tonal" @click="detalle = item">Ver detalle</v-btn>
         </div>
       </template>
@@ -32,6 +32,7 @@
 <script setup lang="ts">
 import DialogCrearEditar from '~/components/common/DialogCrearEditar.vue';
 import type { CrudRecord, Filters, Header, Inputs } from '~/interfaces/app/common';
+import { sessionHasRole, useUserSession } from '~/utils/session';
 
 interface Cita extends CrudRecord {
   id: string; id_reserva: string; id_expediente: string; id_servicio: string;
@@ -40,6 +41,8 @@ interface Cita extends CrudRecord {
   reserva: { servicio: { servicio: string }; expediente: { persona: { nombres: string; primer_apellido: string; segundo_apellido: string | null; nro_documento: string } } };
 }
 const { $service } = useNuxtApp();
+const session = useUserSession();
+const isAdmin = computed(() => sessionHasRole(session.roles.value, 'administrador'));
 const rows = ref<CrudRecord[]>([]);
 const applied = ref<Record<string, unknown>>({});
 const loading = ref(false), busy = ref(false), error = ref(''), dialog = ref(false);
@@ -85,9 +88,12 @@ async function asistencia(item: CrudRecord, asistio: boolean) {
 }
 async function save(data: CrudRecord) {
   const id = selected.value?.id;
-  if (mode.value === 'reagendar') await mutation('mutation($id: String!, $datos: ReagendarCitaInput!) { reagendarCita(idCita: $id, datos: $datos) { id } }', { id, datos: { fecha: data.fecha, hora_inicio: data.hora_inicio, motivo: data.motivo } });
+  if (mode.value === 'reagendar') {
+    const cita = selected.value as Cita | null;
+    await mutation('mutation($input: CreateReagendamientoInput!) { createReagendamiento(input: $input) { id } }', { input: { id_reserva: cita?.id_reserva, motivo: data.motivo, solicitado_por: 'actor-token', autorizado_por: 'actor-token', resultado: 'AUTORIZADO', fecha_anterior: cita?.fecha, hora_anterior: cita?.hora_inicio, fecha_nueva: data.fecha, hora_nueva: data.hora_inicio } });
+  }
   else if (mode.value === 'practicante') await mutation('mutation($id: String!, $p: String!) { asignarPracticante(idCita: $id, idPracticante: $p) { id } }', { id, p: data.id_practicante });
-  else await mutation('mutation($id: String!, $motivo: String!) { cancelarCita(idCita: $id, motivo: $motivo) { id } }', { id, motivo: data.motivo });
+  else await mutation('mutation($input: CambiarEstadoGestionInput!) { cambiarEstadoGestion(input: $input) { id } }', { input: { id_reserva: (selected.value as Cita | null)?.id_reserva, tipo_estado: 'ESTADO_RESERVA', codigo: 'CANCELADA', motivo: data.motivo } });
 }
 async function load() {
   loading.value = true;

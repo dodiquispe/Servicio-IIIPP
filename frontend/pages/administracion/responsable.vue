@@ -249,7 +249,7 @@
                     :error-messages="erroresAlta.complemento"
                     :maxlength="altaEstricta ? reglasPersona.complemento.max : 50"
                     :counter="altaEstricta"
-                    label="Complemento"
+                    label="Complemento (opcional)"
                   />
                 </v-col>
                 <v-col cols="12" sm="5">

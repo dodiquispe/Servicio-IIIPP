@@ -9,7 +9,8 @@ const casos: Array<[CampoPersona, string[], string[]]> = [
   ['nombres', ['A', 'Á'.repeat(50), "  María  José O'Neil-López  "], ['', 'A'.repeat(51), 'Ana1']],
   ['primer_apellido', ['A', 'Á'.repeat(50)], ['', 'A'.repeat(51), 'Pérez2']],
   ['segundo_apellido', ['A', 'Ñ'.repeat(50)], ['', 'A'.repeat(51), 'Pérez2']],
-  ['nro_documento', ['A1234', 'ABC123456789'], ['1234', 'ABC1234567890', 'AB 123', 'AB-123']],
+  ['nro_documento', ['01234', '123456789012'], ['1234', '1234567890123', 'A1234', '12 345', '12-345']],
+  ['correo_personal', ['alta@example.test'], ['alta@', '@example.test', 'x y@example.test']],
   ['complemento', ['', 'X1234'], ['X12345', 'X 123']],
   ['procedencia', ['LP', 'A'.repeat(50), "Villa 12, O'Connor - La Paz."], ['A', 'A'.repeat(51)]],
   ['movil', ['71234567'], ['7123456', '712345678', '7123456A']],
@@ -45,7 +46,7 @@ describe('validación de altas de persona', () => {
         id_rol, id_servicio: 'servicio', correo: 'alta@example.test',
         persona: {
           nombres: '  Ana   María ', primer_apellido: 'Pérez', segundo_apellido: 'Álvarez',
-          nro_documento: 'AB1234567890', complemento: '', procedencia: 'La Paz',
+          nro_documento: '123456789012', complemento: '', procedencia: 'La Paz',
           movil: '71234567', fecha_nacimiento: '2000-01-01', correo_personal: 'alta@example.test',
           id_genero: 1, id_expedito: 2,
         },

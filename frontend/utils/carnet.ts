@@ -1,7 +1,12 @@
+import { errorDatoPersona, reglasPersona } from "./validacion-alta-persona";
+
+/** Conserva solo los d?gitos del carnet hasta la longitud admitida. */
+export function filtrarCi(value: string | null): string {
+  return (value ?? "").replace(/\D/g, "").slice(0, reglasPersona.nro_documento.max);
+}
+
 /** Valida el CI antes de consultar o guardar. */
 export function validarCi(value: string): true | string {
-  if (!value.trim()) return "El carnet de identidad es obligatorio";
-  if (value.length > 10) return "El carnet admite como máximo 10 caracteres";
-  return /^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/.test(value.trim()) ||
-    "Usa únicamente letras, números y guiones entre ellos";
+  const error = errorDatoPersona("nro_documento", value);
+  return error ? `El carnet de identidad ${error}` : true;
 }

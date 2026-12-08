@@ -9,14 +9,16 @@ import {
   Max,
   MaxLength,
   Matches,
+  MinLength,
   Min,
 } from 'class-validator';
-import { ciFormatMessage, ciLengthMessage, ciMaxLength, ciPattern } from '../carnet.js';
+import { ciFormatMessage, ciLengthMessage, ciMaxLength, ciMinLength, ciPattern } from '../carnet.js';
 
 @ArgsType()
 export class VerificarCarnetArgs {
   @Field(() => String)
   @IsNotEmpty({ message: 'El carnet de identidad es obligatorio' })
+  @MinLength(ciMinLength, { message: ciLengthMessage })
   @MaxLength(ciMaxLength, { message: ciLengthMessage })
   @Matches(ciPattern, { message: ciFormatMessage })
   nro_documento: string;
@@ -55,6 +57,7 @@ export class CreatePersonaInput {
   @Field(() => String, { nullable: true })
   @IsNotEmpty({ message: 'El carnet de identidad es obligatorio' })
   @IsString()
+  @MinLength(ciMinLength, { message: ciLengthMessage })
   @MaxLength(ciMaxLength, { message: ciLengthMessage })
   @Matches(ciPattern, { message: ciFormatMessage })
   nro_documento: string;

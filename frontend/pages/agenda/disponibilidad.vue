@@ -3,18 +3,24 @@
     <div class="mb-4">
       <h1 class="text-h4">Mi disponibilidad</h1>
       <p class="text-medium-emphasis">
-        Registra los bloques en que atenderás. Solo se ofrecerán horas que coincidan
-        con el horario base del servicio.
+        {{ esResponsable ? 'Registra los bloques de atención de tu equipo según el horario del servicio.' : 'Consulta los bloques que registró el responsable de tu servicio.' }}
       </p>
     </div>
 
     <v-row class="mb-4">
       <v-col cols="12" md="5">
-        <v-date-picker
+        <v-select
+          v-if="esResponsable"
+          v-model="profesional"
+          :items="profesionales"
+          item-title="name"
+          item-value="id"
+          label="Profesional"
+        />
+        <v-text-field
           v-model="selectedDate"
-          color="primary"
-          title="Selecciona un día"
-          :min="today"
+          label="Fecha"
+          type="date"
         />
       </v-col>
       <v-col cols="12" md="7">
@@ -24,15 +30,16 @@
           :headers="headers"
           getrows=""
           :filters="[]"
-          :inputs="inputs"
-          :create-data="{ fecha: selectedDate, hora_inicio: '08:00', hora_fin: '12:00' }"
+          :inputs="esResponsable ? inputs : []"
+          :can-create="Boolean(selectedDate && selectedDate >= today && !loading)"
+          :create-data="{ fecha: selectedDate }"
           :source-items="blocks"
           :source-loading="loading"
           :source-reload="loadBlocks"
           :on-save="saveBlock"
           :acciones="false"
         >
-          <template #actions="{ item }">
+          <template v-if="esResponsable" #actions="{ item }">
             <v-btn
               icon="mdi-delete-outline"
               size="small"
@@ -47,11 +54,23 @@
       </v-col>
     </v-row>
     <v-alert v-if="error" type="error" variant="tonal">{{ error }}</v-alert>
+    <v-dialog v-model="confirmarBaja" max-width="480">
+      <v-card title="Quitar disponibilidad">
+        <v-card-text>¿Quieres quitar este bloque de disponibilidad?</v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn :disabled="quitando" @click="confirmarBaja = false">Volver</v-btn>
+          <v-btn color="error" :loading="quitando" @click="confirmarQuitar">Quitar</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
   </v-container>
 </template>
 
 <script setup lang="ts">
 import type { CrudRecord, Header, Inputs } from '~/interfaces/app/common';
+import { hoyLaPaz } from '~/utils/validacion-alta-persona';
+import { sessionHasRole, useUserSession } from '~/utils/session';
 
 interface AvailabilityBlock extends CrudRecord {
   id: string;
@@ -61,62 +80,108 @@ interface AvailabilityBlock extends CrudRecord {
 }
 
 const { $service } = useNuxtApp();
-const today = new Date().toISOString().slice(0, 10);
+const session = useUserSession();
+const esResponsable = computed(() => sessionHasRole(session.roles.value, 'responsable'));
+const profesional = ref('');
+const profesionales = ref([{ id: '', name: 'Mi disponibilidad' }]);
+const today = hoyLaPaz();
 const selectedDate = ref(today);
 const blocks = ref<AvailabilityBlock[]>([]);
 const loading = ref(false);
 const error = ref('');
-const headers: Header[] = [
+const confirmarBaja = ref(false);
+const bloquePendiente = ref('');
+const quitando = ref(false);
+const message = useMessage();
+const headers = computed<Header[]>(() => [
   { title: 'Fecha', key: 'fecha' },
   { title: 'Desde', key: 'hora_inicio' },
   { title: 'Hasta', key: 'hora_fin' },
-  { title: 'Acciones', key: 'actions', sortable: false },
-];
+  ...(esResponsable.value ? [{ title: 'Acciones', key: 'actions', sortable: false }] : []),
+]);
 const inputs: Inputs[] = [
   { field: 'fecha', descripcion: 'Fecha', type: 'date', required: true },
   { field: 'hora_inicio', descripcion: 'Hora de inicio', type: 'time', required: true },
   { field: 'hora_fin', descripcion: 'Hora final', type: 'time', required: true },
 ];
 
-watch(selectedDate, () => void loadBlocks());
-onMounted(() => void loadBlocks());
+watch([selectedDate, profesional], () => void loadBlocks());
+onMounted(() => {
+  void loadBlocks();
+  if (esResponsable.value) void loadProfessionals();
+});
 
+/** Carga los practicantes vigentes del equipo del responsable. */
+async function loadProfessionals(): Promise<void> {
+  try {
+    const result = await $service.graphql<{ profesionalesFiltroAgenda: typeof profesionales.value }>({
+      query: '{ profesionalesFiltroAgenda { id name } }',
+    });
+    profesionales.value.push(...result.profesionalesFiltroAgenda);
+  } catch {
+    message.error('No se pudo cargar el equipo.');
+  }
+}
+
+let requestVersion = 0;
+
+/** Carga los bloques de la fecha y profesional seleccionados. */
 async function loadBlocks(): Promise<void> {
+  const version = ++requestVersion;
+  blocks.value = [];
+  if (!selectedDate.value) {
+    loading.value = false;
+    return;
+  }
   loading.value = true;
   error.value = '';
   try {
     const result = await $service.graphql<{ miDisponibilidad: AvailabilityBlock[] }>({
-      query: `query($desde: String, $hasta: String) {
-        miDisponibilidad(desde: $desde, hasta: $hasta) { id fecha hora_inicio hora_fin }
+      query: `query($desde: String, $hasta: String, $id: String) {
+        miDisponibilidad(desde: $desde, hasta: $hasta, idProfesional: $id) { id fecha hora_inicio hora_fin }
       }`,
-      variables: { desde: selectedDate.value, hasta: selectedDate.value },
+      variables: { desde: selectedDate.value, hasta: selectedDate.value, id: profesional.value || null },
     });
-    blocks.value = result.miDisponibilidad;
+    if (version === requestVersion) blocks.value = result.miDisponibilidad;
   } catch (requestError) {
-    error.value = requestError instanceof Error ? requestError.message : 'No se pudo cargar la disponibilidad.';
+    if (version === requestVersion) error.value = requestError instanceof Error ? requestError.message : 'No se pudo cargar la disponibilidad.';
   } finally {
-    loading.value = false;
+    if (version === requestVersion) loading.value = false;
   }
 }
 
+/** Guarda la disponibilidad que registra el responsable. */
 async function saveBlock(data: CrudRecord): Promise<void> {
   await $service.graphql({
-    query: `mutation($input: CreateDisponibilidadInput!) {
-      guardarDisponibilidad(input: $input) { id }
+    query: `mutation($input: CreateDisponibilidadInput!, $id: String) {
+      guardarDisponibilidad(input: $input, idProfesional: $id) { id }
     }`,
-    variables: { input: data },
+    variables: { input: data, id: profesional.value || null },
   });
 }
 
-async function deactivateBlock(id: string): Promise<void> {
+/** Solicita confirmación antes de modificar la agenda. */
+function deactivateBlock(id: string): void {
+  bloquePendiente.value = id;
+  confirmarBaja.value = true;
+}
+
+/** Quita el bloque seleccionado y recarga la fecha visible. */
+async function confirmarQuitar(): Promise<void> {
+  if (quitando.value) return;
+  quitando.value = true;
   try {
     await $service.graphql({
       query: 'mutation($id: String!) { desactivarDisponibilidad(id: $id) { id } }',
-      variables: { id },
+      variables: { id: bloquePendiente.value },
     });
+    confirmarBaja.value = false;
+    message.success('Disponibilidad eliminada.');
     await loadBlocks();
   } catch (requestError) {
-    error.value = requestError instanceof Error ? requestError.message : 'No se pudo desactivar el bloque.';
+    message.error(requestError instanceof Error ? requestError.message : 'No se pudo desactivar el bloque.');
+  } finally {
+    quitando.value = false;
   }
 }
 </script>

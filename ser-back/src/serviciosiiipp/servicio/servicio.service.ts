@@ -49,12 +49,13 @@ export class ServicioService {
 
   async create(input: CreateServicioInput): Promise<Servicio> {
     const { horarios, ...serviceData } = input;
+    const servicio = this.servicioRepository.create({ ...serviceData, id: uuid(), id_estado: input.id_estado ?? 1 });
+    this.validateService(servicio);
     return this.dataSource.transaction(async (manager) => {
       const repository = manager.getRepository(Servicio);
-      const servicio = repository.create({ ...serviceData, id: uuid(), id_estado: input.id_estado ?? 1 });
-      this.validateService(servicio);
-      await this.validateUniqueName(servicio, repository);
-      const saved = await this.saveService(servicio, repository);
+      const serviceRecord = repository.create({ ...servicio, id_estado: servicio.id_estado ?? 1 });
+      await this.validateUniqueName(serviceRecord, repository);
+      const saved = await this.saveService(serviceRecord, repository);
       const schedule = horarios ?? await this.defaultServiceSchedule(manager);
       await this.syncServiceSchedule(manager, saved.id, schedule);
       return saved;

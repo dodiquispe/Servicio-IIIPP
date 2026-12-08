@@ -48,7 +48,7 @@ export class Pago {
 
   @Column({ type: 'text', nullable: true })
   @Field(() => String, { nullable: true })
-  comprobante_url: string | null;
+  observacion: string | null;
 
   @ManyToOne(() => Estado, { nullable: false })
   @JoinColumn({ name: 'id_estado' })

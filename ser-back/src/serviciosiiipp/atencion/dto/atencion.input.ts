@@ -1,8 +1,7 @@
 import { Field, InputType, Int } from '@nestjs/graphql';
-import { IsDateString, IsEnum, IsInt, IsNotEmpty, IsOptional, IsString, MaxLength, Min } from 'class-validator';
+import { IsDateString, IsEnum, IsInt, IsNotEmpty, IsOptional, IsString, MaxLength, Min, Matches, MinLength, IsNumberString, IsBoolean } from 'class-validator';
 import {
   CanalReserva,
-  EstadoReserva,
   ResultadoReagendamiento,
 } from '../atencion.enums.js';
 
@@ -85,10 +84,10 @@ export class CreateReservaPublicaInput {
   @IsNotEmpty()
   id_servicio: string;
 
-  @Field()
+  @Field(() => String, { nullable: true })
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  id_profesional: string;
+  id_profesional?: string;
 
   @Field()
   @IsDateString()
@@ -104,32 +103,52 @@ export class CreateReservaPublicaInput {
   @IsNotEmpty()
   @MaxLength(500)
   motivo_consulta: string;
+
+  @Field(() => String, { nullable: true })
+  @IsOptional()
+  @IsNumberString()
+  @MaxLength(50)
+  nit_factura?: string | null;
+
+  @Field(() => String, { nullable: true })
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(100)
+  razon_social_factura?: string | null;
 }
 
 @InputType()
-export class SolicitarVerificacionPagoInput {
+export class RegistrarPagoManualInput {
   @Field()
   @IsString()
   @IsNotEmpty()
   id_reserva: string;
 
   @Field()
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(50)
-  nit_factura: string;
-
-  @Field()
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(200)
-  razon_social_factura: string;
+  @IsNumberString()
+  @Matches(/^\d+(?:\.\d{1,2})?$/)
+  monto: string;
 
   @Field(() => String, { nullable: true })
   @IsOptional()
   @IsString()
-  @MaxLength(2796204)
-  comprobante_base64?: string | null;
+  @MaxLength(200)
+  referencia?: string | null;
+
+  @Field(() => String, { nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  observacion?: string | null;
+}
+
+@InputType()
+export class CambiarEstadoGestionInput {
+  @Field() @IsString() @IsNotEmpty() id_reserva: string;
+  @Field() @IsString() @IsNotEmpty() @MaxLength(150) tipo_estado: string;
+  @Field() @IsString() @IsNotEmpty() @MaxLength(60) codigo: string;
+  @Field() @IsString() @IsNotEmpty() @MaxLength(500) motivo: string;
 }
 
 @InputType()
@@ -292,18 +311,11 @@ export class ReasignarExpedienteInput {
   @IsString()
   @IsNotEmpty()
   id_profesional: string;
-}
 
-@InputType()
-export class CambiarEstadoReservaInput {
-  @Field()
-  @IsString()
-  @IsNotEmpty()
-  id: string;
-
-  @Field(() => EstadoReserva)
-  @IsEnum(EstadoReserva)
-  estado_reserva: EstadoReserva;
+  @Field(() => Boolean, { nullable: true })
+  @IsOptional()
+  @IsBoolean()
+  confirmar_reasignacion?: boolean;
 }
 
 @InputType()

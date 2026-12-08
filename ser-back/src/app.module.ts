@@ -9,6 +9,8 @@ import { ApolloDriver, ApolloDriverConfig } from '@nestjs/apollo';
 import { join } from 'path';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
+import depthLimit from 'graphql-depth-limit';
+import { queryFieldLimit } from './security/graphql-query-limits.js';
 import { databaseOptions, production } from './database/database-options.js';
 import { migrations } from './database/migrations.js';
 import { HealthController } from './health.controller.js';
@@ -88,6 +90,7 @@ function requiredEnv(name: string): string {
       }),
       graphiql: !production || process.env.GRAPHQL_DEV_TOOLS === 'true',
       introspection: !production || process.env.GRAPHQL_DEV_TOOLS === 'true',
+      validationRules: [depthLimit(10), queryFieldLimit(500)],
       context: ({ req }: { req: Request }) => ({ req }),
     }),
     PersonaModule,

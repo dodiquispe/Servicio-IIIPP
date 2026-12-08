@@ -1,9 +1,10 @@
-import { Field, ObjectType } from '@nestjs/graphql';
+import { Field, Int, ObjectType } from '@nestjs/graphql';
 import {
   Column,
   Entity,
   JoinColumn,
   ManyToOne,
+  OneToMany,
   PrimaryColumn,
 } from 'typeorm';
 import { Usuario } from '../../../seguridad/usuario/entities/usuario.entity.js';
@@ -15,6 +16,9 @@ import {
   EstadoReserva,
 } from '../atencion.enums.js';
 import { Expediente } from './expediente.entity.js';
+import { Persona } from '../../../seguridad/persona/entities/persona.entity.js';
+import { Estado } from '../../../seguridad/estado/entities/estado.entity.js';
+import { Pago } from './pago.entity.js';
 
 @Entity('reserva', { schema: 'serviciosiiipp' })
 @ObjectType()
@@ -23,14 +27,36 @@ export class Reserva {
   @Field()
   id: string;
 
-  @Column({ type: 'varchar', length: 50 })
-  @Field()
-  id_expediente: string;
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  @Field(() => String, { nullable: true })
+  id_expediente: string | null;
 
-  @ManyToOne(() => Expediente, { nullable: false })
+  @ManyToOne(() => Expediente, { nullable: true })
   @JoinColumn({ name: 'id_expediente' })
-  @Field(() => Expediente)
-  expediente: Expediente;
+  @Field(() => Expediente, { nullable: true })
+  expediente: Relation<Expediente | null>;
+
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  @Field(() => String, { nullable: true })
+  id_persona: string | null;
+
+  @ManyToOne(() => Persona, { nullable: true })
+  @JoinColumn({ name: 'id_persona' })
+  @Field(() => Persona, { nullable: true })
+  persona: Relation<Persona | null>;
+
+  @Column({ type: 'int', nullable: true })
+  @Field(() => Int, { nullable: true })
+  id_estado: number | null;
+
+  @ManyToOne(() => Estado, { nullable: true })
+  @JoinColumn({ name: 'id_estado' })
+  @Field(() => Estado, { nullable: true })
+  estado: Relation<Estado | null>;
+
+  @OneToMany(() => Pago, (pago) => pago.reserva)
+  @Field(() => [Pago])
+  pagos: Relation<Pago[]>;
 
   @Column({ type: 'varchar', length: 50 })
   @Field()
@@ -41,14 +67,14 @@ export class Reserva {
   @Field(() => Servicio)
   servicio: Servicio;
 
-  @Column({ type: 'varchar', length: 50 })
-  @Field()
-  id_profesional: string;
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  @Field(() => String, { nullable: true })
+  id_profesional: string | null;
 
-  @ManyToOne(() => Usuario, { nullable: false })
+  @ManyToOne(() => Usuario, { nullable: true })
   @JoinColumn({ name: 'id_profesional' })
-  @Field(() => Usuario)
-  profesional: Relation<Usuario>;
+  @Field(() => Usuario, { nullable: true })
+  profesional: Relation<Usuario | null>;
 
   @Column({ type: 'date' })
   @Field()
@@ -61,6 +87,10 @@ export class Reserva {
   @Column({ type: 'time' })
   @Field()
   hora_fin: string;
+
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  @Field(() => String, { nullable: true })
+  motivo_consulta: string | null;
 
   @Column({ type: 'enum', enum: EstadoReserva, default: EstadoReserva.RESERVADA })
   @Field(() => EstadoReserva)
@@ -81,13 +111,6 @@ export class Reserva {
   @Column({ type: 'varchar', length: 200, nullable: true })
   @Field(() => String, { nullable: true })
   razon_social_factura: string | null;
-
-  @Column({ type: 'bytea', nullable: true, select: false })
-  comprobante_pago: Buffer | null;
-
-  @Column({ type: 'varchar', length: 32, nullable: true })
-  @Field(() => String, { nullable: true })
-  comprobante_mime_type: string | null;
 
   @Column({ type: 'enum', enum: EstadoPago, nullable: true })
   @Field(() => EstadoPago, { nullable: true })

@@ -186,7 +186,7 @@
                   :error-messages="erroresAlta.complemento"
                   :maxlength="requiereServicio ? reglasPersona.complemento.max : 50"
                   :counter="requiereServicio"
-                  label="Complemento"
+                  label="Complemento (opcional)"
                   density="compact"
                   variant="outlined"
                 />
@@ -407,7 +407,7 @@
             <v-col cols="12" sm="2">
               <v-text-field
                 v-model="editForm.persona.complemento"
-                label="Complemento"
+                label="Complemento (opcional)"
                 maxlength="50"
                 density="compact"
                 variant="outlined"

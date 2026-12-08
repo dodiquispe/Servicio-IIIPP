@@ -1,7 +1,7 @@
 import { BadRequestException, ValidationPipe } from '@nestjs/common';
 import { Field, InputType, Int } from '@nestjs/graphql';
 import { Transform } from 'class-transformer';
-import { IsInt, IsNotEmpty, IsString, Min, registerDecorator, type ValidationError } from 'class-validator';
+import { IsEmail, IsInt, IsNotEmpty, IsString, Min, registerDecorator, type ValidationError } from 'class-validator';
 import { errorDatoPersona, normalizarDatoPersona, type CampoPersona } from '../validacion-alta.js';
 
 /** Declara un campo GraphQL con validación de alta y normalización. */
@@ -31,6 +31,7 @@ export class AltaPersonaInput {
   @datoPersona('procedencia') procedencia: string;
   @datoPersona('movil') movil: string;
   @datoPersona('fecha_nacimiento') fecha_nacimiento: string;
+  @IsEmail({}, { message: 'ingresa un correo electrónico válido' })
   @datoPersona('correo_personal') correo_personal: string;
 
   @Field(() => Int, { nullable: true })

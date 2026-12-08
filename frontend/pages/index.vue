@@ -17,31 +17,29 @@
         carnet y continúa.
       </v-alert>
 
-      <v-form @submit.prevent="buscarPaciente">
+      <v-form novalidate @submit.prevent="buscarPaciente">
         <v-text-field
-          v-model="admision.ci"
+          :model-value="admision.ci"
+          @input="actualizarCi"
+          inputmode="numeric"
           label="Carnet de identidad del paciente"
           placeholder="Ej. 1234567"
           prepend-inner-icon="mdi-card-account-details"
-          maxlength="10"
           autocomplete="off"
-          :rules="[validarCi]"
+          :error-messages="error"
+          :readonly="buscando"
           required
         />
         <v-btn
           color="primary"
           type="submit"
           :loading="buscando"
-          :disabled="!admision.ci.trim()"
           append-icon="mdi-arrow-right"
         >
           Verificar carnet
         </v-btn>
       </v-form>
 
-      <v-alert v-if="error" class="mt-5" type="error" variant="tonal">
-        {{ error }}
-      </v-alert>
     </v-card>
 
     <v-dialog v-model="resultadoDialog" max-width="520">
@@ -51,7 +49,6 @@
         </v-card-title>
         <v-card-text>
           <template v-if="personaEncontrada">
-            <p class="mb-2">{{ nombrePaciente }}</p>
             <p>
               {{
                 pacienteEncontrado
@@ -91,16 +88,13 @@
 </template>
 
 <script setup lang="ts">
-import { validarCi } from "~/utils/carnet";
+import { filtrarCi, validarCi } from "~/utils/carnet";
 import { $querys } from "~/utils/querys.graphql";
 
 definePageMeta({ layout: "public" });
 
 interface Persona {
   id: string;
-  nombres: string;
-  primer_apellido: string | null;
-  segundo_apellido: string | null;
   esPaciente: boolean;
 }
 
@@ -127,18 +121,18 @@ const resultadoDialog = ref(false);
 const buscando = ref(false);
 const error = ref("");
 
-const nombrePaciente = computed(
-  () =>
-    [
-      admision.value.nombres,
-      admision.value.primer_apellido,
-      admision.value.segundo_apellido,
-    ]
-      .filter(Boolean)
-      .join(" ") || "Paciente registrado",
-);
+/** Filtra el carnet ingresado y limpia el error de la consulta anterior. */
+function actualizarCi(event: Event) {
+  if (!(event.target instanceof HTMLInputElement)) return;
+  const ci = filtrarCi(event.target.value);
+  event.target.value = ci;
+  admision.value.ci = ci;
+  error.value = "";
+}
 
+/** Consulta el carnet y presenta las opciones disponibles. */
 async function buscarPaciente() {
+  if (buscando.value) return;
   const validacion = validarCi(admision.value.ci);
   if (validacion !== true) {
     error.value = validacion;
@@ -150,6 +144,9 @@ async function buscarPaciente() {
   personaEncontrada.value = false;
   resultadoDialog.value = false;
   admision.value.id_persona = "";
+  admision.value.nombres = "";
+  admision.value.primer_apellido = "";
+  admision.value.segundo_apellido = "";
   admision.value.complemento = "";
   admision.value.edad = null;
   admision.value.procedencia = "";
@@ -169,24 +166,14 @@ async function buscarPaciente() {
     if (persona) {
       personaEncontrada.value = true;
       admision.value.id_persona = persona.id;
-      admision.value.nombres = persona.nombres;
-      admision.value.primer_apellido = persona.primer_apellido ?? "";
-      admision.value.segundo_apellido = persona.segundo_apellido ?? "";
       pacienteEncontrado.value = persona.esPaciente;
       resultadoDialog.value = true;
       return;
     }
 
-    admision.value.id_persona = "";
-    admision.value.nombres = "";
-    admision.value.primer_apellido = "";
-    admision.value.segundo_apellido = "";
     resultadoDialog.value = true;
-  } catch (requestError) {
-    error.value =
-      requestError instanceof Error
-        ? requestError.message
-        : "No se pudo verificar el carnet. Inténtalo nuevamente.";
+  } catch {
+    error.value = "No se pudo verificar el carnet. Inténtalo nuevamente en unos segundos.";
   } finally {
     buscando.value = false;
   }

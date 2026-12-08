@@ -11,8 +11,8 @@ import {
 describe('validateReservationDate', () => {
   const now = new Date('2026-11-12T12:00:00-04:00');
 
-  it('accepts a reservation one minute ahead in La Paz time', () => {
-    expect(() => validateReservationDate('2026-11-12', '12:01:00', now)).not.toThrow();
+  it('accepts a reservation at least 60 minutes ahead in La Paz time', () => {
+    expect(() => validateReservationDate('2026-11-12', '13:00:00', now)).not.toThrow();
   });
 
   it('accepts a reservation beyond thirty days', () => {
@@ -20,11 +20,11 @@ describe('validateReservationDate', () => {
   });
 
   it('rejects past appointments', () => {
-    expect(() => validateReservationDate('2026-11-12', '11:59:59', now)).toThrow('pasada');
+    expect(() => validateReservationDate('2026-11-12', '11:59:59', now)).toThrow('60 minutos');
   });
 
   it('rejects an appointment at the current time', () => {
-    expect(() => validateReservationDate('2026-11-12', '12:00:00', now)).toThrow('pasada');
+    expect(() => validateReservationDate('2026-11-12', '12:00:00', now)).toThrow('60 minutos');
   });
 
   it('rejects invalid dates', () => {

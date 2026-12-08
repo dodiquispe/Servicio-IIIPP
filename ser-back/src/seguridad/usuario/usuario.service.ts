@@ -30,7 +30,8 @@ import { CreateUsuarioInput } from './dto/create-usuario.input.js';
 import { UpdateUsuarioInput } from './dto/update-usuario.input.js';
 import { GrantUsuarioAccessInput } from './dto/grant-usuario-access.input.js';
 import { AltaIntegranteEquipoInput, CreateUsuarioCompletoInput } from './dto/create-usuario-completo.input.js';
-import { edadDesdeNacimiento } from '../persona/validacion-alta.js';
+import { isEmail } from 'class-validator';
+import { edadDesdeNacimiento, errorDatoPersona } from '../persona/validacion-alta.js';
 import { ReactivateInactiveAccountInput } from './dto/reactivate-inactive-account.input.js';
 import { Usuario } from './entities/usuario.entity.js';
 import { signingKey } from '../auth/graphql-auth.guard.js';
@@ -1024,7 +1025,16 @@ export class UsuarioService extends BaseService<Usuario> {
     });
   }
 
+  /** Valida el contacto y actualiza la cuenta activa del actor. */
   async updateOwnProfile(actorId: string, correo: string | null, movil: string | null): Promise<Usuario> {
+    correo = correo?.trim() || null;
+    movil = movil?.trim() || null;
+    if (correo && (errorDatoPersona('correo_personal', correo) || !isEmail(correo))) {
+      throw new BadRequestException('Ingresa un correo electrónico válido de hasta 100 caracteres');
+    }
+    if (movil && errorDatoPersona('movil', movil)) {
+      throw new BadRequestException('El celular debe tener 8 dígitos');
+    }
     const usuario = await this.usuarioRepository.findOneBy({ id: actorId, id_estado: 1 });
     if (!usuario) throw new NotFoundException('No se encontró la cuenta activa');
     return this.update(actorId, { id: actorId, correo, correo_personal: correo, movil }, actorId, true);

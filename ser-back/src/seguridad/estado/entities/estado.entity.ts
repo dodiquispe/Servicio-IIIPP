@@ -32,6 +32,10 @@ export class Estado {
   @Field(() => String, { nullable: true })
   tipo: string;
 
+  @Column({ type: 'varchar', length: 60, nullable: true })
+  @Field(() => String, { nullable: true })
+  codigo: string | null;
+
   @OneToMany(() => Recurso, (recurso) => recurso.estado, { lazy: true })
   recurso: Promise<Recurso[]>;
 

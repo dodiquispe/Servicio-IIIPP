@@ -19,7 +19,7 @@
               <v-icon icon="mdi-close" />
             </v-btn>
           </v-col>
-          <v-col sm="12" class="message-body" v-html="t.message"></v-col>
+          <v-col sm="12" class="message-body">{{ t.message }}</v-col>
           <v-progress-linear
             :color="t.theme"
             height="8"
@@ -79,6 +79,7 @@ const mes = useMessage();
       font-size: 0.85rem;
       line-height: 0.8rem;
       text-align: justify;
+      white-space: pre-line;
     }
   }
 

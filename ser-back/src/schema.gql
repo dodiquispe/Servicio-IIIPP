@@ -44,6 +44,7 @@ type Servicio {
   descripcion: String!
   capacidad_simultanea: Int!
   duracion_sesion_min: Int!
+  monto_base: String
   id_estado: Int!
   estado: Estado!
 }
@@ -123,6 +124,7 @@ type Estado {
   descripcion: String!
   valor: String!
   tipo: String
+  codigo: String
 }
 
 type Horario {
@@ -149,11 +151,12 @@ type Parametro {
   dia: [Horario!]!
 }
 
+type AdmisionGuardada {
+  id: String!
+}
+
 type PersonaReservable {
   id: String!
-  nombres: String!
-  primer_apellido: String
-  segundo_apellido: String
   esPaciente: Boolean!
 }
 
@@ -266,23 +269,44 @@ enum TipoCierre {
   ABANDONO
 }
 
+type Pago {
+  id: String!
+  id_reserva: String!
+  monto: String!
+  moneda: String!
+  metodo_pago: String!
+  id_estado: Int!
+  referencia_externa: String
+  id_transaccion_proveedor: String
+  fecha_inicio: DateTime!
+  fecha_confirmacion: DateTime
+  observacion: String
+  estado: Estado!
+  reserva: Reserva!
+}
+
 type Reserva {
   id: String!
-  id_expediente: String!
-  expediente: Expediente!
+  id_expediente: String
+  expediente: Expediente
+  id_persona: String
+  persona: Persona
+  id_estado: Int
+  estado: Estado
+  pagos: [Pago!]!
   id_servicio: String!
   servicio: Servicio!
-  id_profesional: String!
-  profesional: Usuario!
+  id_profesional: String
+  profesional: Usuario
   fecha: String!
   hora_inicio: String!
   hora_fin: String!
+  motivo_consulta: String
   estado_reserva: EstadoReserva!
   canal: CanalReserva!
   monto: String
   nit_factura: String
   razon_social_factura: String
-  comprobante_mime_type: String
   estado_pago: EstadoPago
   id_transaccion_pasarela: String
   vence_pago: String
@@ -299,6 +323,7 @@ enum EstadoReserva {
   REAGENDADA
   CANCELADA
   PENDIENTE_PAGO
+  EXPIRADA
 }
 
 enum CanalReserva {
@@ -326,22 +351,6 @@ type Cita {
   fecha_creacion: DateTime!
   responsable: Usuario!
   practicante: Usuario
-  estado: Estado!
-  reserva: Reserva!
-}
-
-type Pago {
-  id: String!
-  id_reserva: String!
-  monto: String!
-  moneda: String!
-  metodo_pago: String!
-  id_estado: Int!
-  referencia_externa: String
-  id_transaccion_proveedor: String
-  fecha_inicio: DateTime!
-  fecha_confirmacion: DateTime
-  comprobante_url: String
   estado: Estado!
   reserva: Reserva!
 }
@@ -425,19 +434,8 @@ type PublicBlockedDate {
   tipo: String!
 }
 
-type EstadoPagoReservaOutput {
-  estado_pago: EstadoPago
-  estado_reserva: EstadoReserva!
-  tiene_comprobante: Boolean!
-}
-
-type ComprobantePagoOutput {
-  mime_type: String!
-  base64: String!
-}
-
 type ReservaPublicaOutput {
-  expediente: Expediente!
+  expediente: Expediente
   reserva: Reserva!
 }
 
@@ -457,6 +455,7 @@ type ServiceWorkloadReportOutput {
 
 type AgendaWeekEventOutput {
   id: String!
+  id_cita: String
   tipo_evento: String!
   fecha: String!
   hora_inicio: String!
@@ -551,6 +550,7 @@ type Query {
   horarios(limit: Int! = 10, pagina: Int! = 1, search: HorarioArgs, order: HorarioOrderArgs): HorariosPage!
   horario(id_horario: Int!): Horario!
   servicioPersonal: [ServicioPersonal!]!
+  responsablesDisponibles: [Usuario!]!
   misServicios: [ServicioPersonal!]!
   servicioPersonalById(id: String!): ServicioPersonal!
   reporteAtenciones(search: ReporteAtencionesArgs): ReporteAtencionesOutput!
@@ -566,21 +566,19 @@ type Query {
   expediente(id: String!): Expediente!
   expedientesPorPersona(id_persona: String!): [Expediente!]!
   reservas(desde: String, hasta: String, id_profesional: String): [Reserva!]!
-  pagosPendientesVerificacion: [Reserva!]!
   horariosDisponibles(id_servicio: String!, fecha: String!, id_persona: String): [HorarioDisponible!]!
   avisoCierreAgenda(fecha: String!): String
   fechasBloqueadasReserva(id_servicio: String!, desde: String!, hasta: String!, id_persona: String): [PublicBlockedDate!]!
-  estadoPagoReserva(id_reserva: String!): EstadoPagoReservaOutput!
-  comprobantePagoReserva(id_reserva: String!): ComprobantePagoOutput
   reagendamientos(id_reserva: String!): [Reagendamiento!]!
   sesiones(id_expediente: String!): [Sesion!]!
   bloquesAgenda(desde: String!, hasta: String!): [BloqueAgenda!]!
+  practicantesDisponiblesParaExpediente(id: String!): [AgendaProfessionalOptionOutput!]!
   citasAgenda: [Cita!]!
   pagosReserva(idReserva: String!): [Pago!]!
   institucionesReferenciaActivas: [InstitucionReferencia!]!
   institucionesReferencia: [InstitucionReferencia!]!
   institucionReferencias(limit: Int! = 10, pagina: Int! = 1, search: InstitucionReferenciaArgs, order: InstitucionReferenciaOrderArgs): InstitucionReferenciasPage!
-  miDisponibilidad(desde: String, hasta: String): [Disponibilidad!]!
+  miDisponibilidad(desde: String, hasta: String, idProfesional: String): [Disponibilidad!]!
 }
 
 input PersonaArgs {
@@ -742,7 +740,8 @@ input InstitucionReferenciaOrderArgs {
 
 type Mutation {
   createPaciente(input: CreatePacienteInput!): Persona!
-  admisionInicial(input: CreatePersonaInput!): Persona!
+  admisionInicial(input: AdmisionInicialInput!): AdmisionGuardada!
+  crearPersonaPersonal(input: AltaPersonaInput!): Persona!
   createPersona(createPersonaInput: CreatePersonaInput!): Persona!
   updatePersona(updatePersonaInput: UpdatePersonaInput!): Persona!
   removePersona(id: String!): Persona!
@@ -750,6 +749,7 @@ type Mutation {
   createUsuario(createUsuarioInput: CreateUsuarioInput!): Usuario!
   createUsuarioCompleto(input: CreateUsuarioCompletoInput!): Usuario!
   crearIntegranteEquipo(input: CreateUsuarioCompletoInput!): Usuario!
+  altaIntegranteEquipo(input: AltaIntegranteEquipoInput!): Usuario!
   updateUsuario(updateUsuarioInput: UpdateUsuarioInput!): Usuario!
   actualizarMiPerfil(correo: String, movil: String): Usuario!
   cambiarMiContrasena(actual: String!, nueva: String!): Boolean!
@@ -799,23 +799,18 @@ type Mutation {
   removeExpedientePermanente(id: String!): Expediente!
   createReserva(input: CreateReservaInput!): Reserva!
   createReservaPublica(input: CreateReservaPublicaInput!): ReservaPublicaOutput!
-  cambiarEstadoReserva(input: CambiarEstadoReservaInput!): Reserva!
-  solicitarVerificacionPago(input: SolicitarVerificacionPagoInput!): Reserva!
-  verificarPagoReserva(id: String!): Reserva!
   createReagendamiento(input: CreateReagendamientoInput!): Reagendamiento!
   createSesion(input: CreateSesionInput!): Sesion!
   createBloqueAgenda(input: CreateBloqueAgendaInput!): BloqueAgenda!
   removeBloqueAgenda(id: String!): BloqueAgenda!
-  iniciarPago(idReserva: String!): Pago!
-  confirmarPagoSimulado(idPago: String!): Pago!
+  registrarPagoManual(input: RegistrarPagoManualInput!): Pago!
+  cambiarEstadoGestion(input: CambiarEstadoGestionInput!): Reserva!
   asignarPracticante(idCita: String!, idPracticante: String!): Cita!
   marcarAsistencia(idCita: String!, asistio: Boolean!): Cita!
-  reagendarCita(idCita: String!, datos: ReagendarCitaInput!): Cita!
-  cancelarCita(idCita: String!, motivo: String!): Cita!
   createInstitucionReferencia(input: CreateInstitucionReferenciaInput, createInstitucionReferenciaInput: CreateInstitucionReferenciaInput): InstitucionReferencia!
   updateInstitucionReferencia(input: UpdateInstitucionReferenciaInput, updateInstitucionReferenciaInput: UpdateInstitucionReferenciaInput): InstitucionReferencia!
   removeInstitucionReferencia(id: String!): InstitucionReferencia!
-  guardarDisponibilidad(input: CreateDisponibilidadInput!): Disponibilidad!
+  guardarDisponibilidad(input: CreateDisponibilidadInput!, idProfesional: String): Disponibilidad!
   desactivarDisponibilidad(id: String!): Disponibilidad!
 }
 
@@ -836,6 +831,35 @@ input CreatePacienteInput {
   id_institucion_referencia: String
   edad: Int!
   correo_personal: String!
+}
+
+input AdmisionInicialInput {
+  nombres: String
+  primer_apellido: String
+  segundo_apellido: String
+  nro_documento: String
+  complemento: String
+  procedencia: String
+  movil: String
+  fecha_nacimiento: String
+  correo_personal: String
+  id_genero: Int
+  id_expedito: Int
+  id_institucion_referencia: String
+}
+
+input AltaPersonaInput {
+  nombres: String
+  primer_apellido: String
+  segundo_apellido: String
+  nro_documento: String
+  complemento: String
+  procedencia: String
+  movil: String
+  fecha_nacimiento: String
+  correo_personal: String
+  id_genero: Int
+  id_expedito: Int
 }
 
 input CreatePersonaInput {
@@ -889,6 +913,13 @@ input CreateUsuarioCompletoInput {
   nombre_usuario: String
   correo: String!
   id_rol: String!
+  id_servicio: String
+}
+
+input AltaIntegranteEquipoInput {
+  persona: AltaPersonaInput
+  correo: String
+  id_rol: String
   id_servicio: String
 }
 
@@ -1084,10 +1115,12 @@ input AssignStaffInput {
 input CreateReservaPublicaInput {
   id_persona: String!
   id_servicio: String!
-  id_profesional: String!
+  id_profesional: String
   fecha: String!
   hora_inicio: String!
   motivo_consulta: String!
+  nit_factura: String
+  razon_social_factura: String
 }
 
 input CreateExpedienteInput {
@@ -1109,6 +1142,7 @@ input CerrarExpedienteInput {
 input ReasignarExpedienteInput {
   id_expediente: String!
   id_profesional: String!
+  confirmar_reasignacion: Boolean
 }
 
 input CreateReservaInput {
@@ -1118,18 +1152,6 @@ input CreateReservaInput {
   fecha: String!
   hora_inicio: String!
   canal: CanalReserva
-}
-
-input CambiarEstadoReservaInput {
-  id: String!
-  estado_reserva: EstadoReserva!
-}
-
-input SolicitarVerificacionPagoInput {
-  id_reserva: String!
-  nit_factura: String!
-  razon_social_factura: String!
-  comprobante_base64: String
 }
 
 input CreateReagendamientoInput {
@@ -1165,9 +1187,17 @@ input CreateBloqueAgendaInput {
   creado_por: String!
 }
 
-input ReagendarCitaInput {
-  fecha: String!
-  hora_inicio: String!
+input RegistrarPagoManualInput {
+  id_reserva: String!
+  monto: String!
+  referencia: String
+  observacion: String
+}
+
+input CambiarEstadoGestionInput {
+  id_reserva: String!
+  tipo_estado: String!
+  codigo: String!
   motivo: String!
 }
 

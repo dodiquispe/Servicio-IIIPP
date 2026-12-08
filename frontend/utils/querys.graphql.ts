@@ -20,7 +20,7 @@ const Querys = {
     personaPorCarnet: `
       query BuscarPersona($ci: String!) {
         personaPorCarnet(nro_documento: $ci) {
-          id nombres primer_apellido segundo_apellido esPaciente
+          id esPaciente
         }
       }
     `,
@@ -63,26 +63,12 @@ const Querys = {
         }
       }
     `,
-    solicitarVerificacionPago: `
-      mutation SolicitarVerificacionPago($input: SolicitarVerificacionPagoInput!) {
-        solicitarVerificacionPago(input: $input) {
-          id estado_pago nit_factura razon_social_factura comprobante_mime_type
-        }
-      }
-    `,
-    estadoPagoReserva: `
-      query EstadoPagoReserva($id: String!) {
-        estadoPagoReserva(id_reserva: $id) {
-          estado_pago estado_reserva tiene_comprobante
-        }
-      }
-    `,
   },
   staff: {
     responsablesServicioAgenda: `
       query ResponsablesServicioAgenda {
         servicioPersonal {
-          id_usuario id_servicio id_estado vigencia
+          id_usuario id_servicio id_estado fecha_inicio fecha_fin vigencia
           rol { descripcion id_estado }
           servicio { servicio id_estado }
           usuario { id_estado persona { nombres primer_apellido segundo_apellido } }
@@ -225,7 +211,7 @@ const Querys = {
     agendaSemanal: `
       query AgendaSemanal($desde: String!, $hasta: String!, $id_profesional: String) {
         agendaSemanal(desde: $desde, hasta: $hasta, id_profesional: $id_profesional) {
-          id tipo_evento fecha hora_inicio hora_fin id_profesional profesional
+          id id_cita tipo_evento fecha hora_inicio hora_fin id_profesional profesional
           id_responsable responsable id_servicio servicio codigo_caso paciente estado motivo
         }
       }
@@ -279,14 +265,12 @@ const Querys = {
       }
     `,
     reservasSecretaria: `
-      query ReservasSecretaria($desde: String!, $hasta: String!) {
-        reservas(desde: $desde, hasta: $hasta) {
+      query ReservasSecretaria {
+        reservas {
           id id_expediente id_servicio id_profesional fecha hora_inicio hora_fin canal estado_reserva estado_pago
           servicio { servicio id_estado }
-          expediente {
-            codigo_caso
-            persona { nombres primer_apellido segundo_apellido }
-          }
+          persona { nombres primer_apellido segundo_apellido }
+          expediente { codigo_caso }
         }
       }
     `,
@@ -294,32 +278,11 @@ const Querys = {
       query PagosSecretaria {
         reservas {
           id fecha hora_inicio estado_reserva estado_pago monto
-          nit_factura razon_social_factura comprobante_mime_type
+          persona { nombres primer_apellido segundo_apellido nro_documento }
           servicio { servicio }
-          expediente {
-            codigo_caso
-            persona {
-              nombres primer_apellido segundo_apellido nro_documento movil correo_personal
-            }
-          }
+          expediente { codigo_caso }
+          pagos { monto fecha_inicio fecha_confirmacion estado { descripcion } }
         }
-      }
-    `,
-    pagosPendientesVerificacion: `
-      query PagosPendientesVerificacion {
-        pagosPendientesVerificacion { id fecha hora_inicio }
-      }
-    `,
-    comprobantePagoSecretaria: `
-      query ComprobantePagoSecretaria($id: String!) {
-        comprobantePagoReserva(id_reserva: $id) {
-          mime_type base64
-        }
-      }
-    `,
-    verificarPago: `
-      mutation VerificarPago($id: String!) {
-        verificarPagoReserva(id: $id) { id estado_pago estado_reserva }
       }
     `,
     bloquesSecretaria: `
@@ -337,16 +300,6 @@ const Querys = {
     eliminarBloque: `
       mutation EliminarBloqueAgenda($id: String!) {
         removeBloqueAgenda(id: $id) { id }
-      }
-    `,
-    cambiarEstadoReserva: `
-      mutation MarcarNoAsistio($input: CambiarEstadoReservaInput!) {
-        cambiarEstadoReserva(input: $input) { id estado_reserva }
-      }
-    `,
-    confirmarReserva: `
-      mutation ConfirmarReserva($input: CambiarEstadoReservaInput!) {
-        cambiarEstadoReserva(input: $input) { id estado_reserva }
       }
     `,
     crearReagendamiento: `

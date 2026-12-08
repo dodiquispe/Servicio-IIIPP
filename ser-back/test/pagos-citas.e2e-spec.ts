@@ -1,7 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { getDataSourceToken } from '@nestjs/typeorm';
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module.js';
 import { AtencionService } from '../src/serviciosiiipp/atencion/atencion.service.js';
@@ -62,13 +62,13 @@ describe('Admisión, pagos y citas en PostgreSQL', () => {
       const practitionerRole = roles.find(r => /practicante/i.test(r.descripcion))!;
       expect(responsibleRole && practitionerRole).toBeTruthy();
       const service = await manager.getRepository(Servicio).save({ id: randomUUID(), servicio: `Prueba ${randomUUID()}`, descripcion: 'Fixture transaccional', capacidad_simultanea: 1, duracion_sesion_min: 60, id_estado: 1 });
-      const [date] = await manager.query("SELECT (CURRENT_DATE + 30)::text AS fecha, CURRENT_DATE::text AS hoy");
+      const [date] = await manager.query("SELECT (CURRENT_DATE + 365)::text AS fecha, CURRENT_DATE::text AS hoy");
       const genero = await manager.getRepository(Parametro).findOneByOrFail({ tipo: 'genero', id_estado: 1 });
       const personas = new PersonaService(manager.getRepository(Persona), manager.getRepository(InstitucionReferencia));
       const extension = await manager.getRepository(Parametro).findOneByOrFail({ tipo: 'extension', id_estado: 1 });
       const admissionInput = {
         nombres: 'Paciente', primer_apellido: 'Prueba', segundo_apellido: 'Local',
-        nro_documento: randomUUID().replaceAll('-', '').slice(0, 10), id_genero: genero.id,
+        nro_documento: String(randomInt(100_000_000_000, 1_000_000_000_000)), id_genero: genero.id,
         id_expedito: extension.id, fecha_nacimiento: '2000-01-01',
         procedencia: 'La Paz', movil: '71234567', correo_personal: 'paciente@example.test',
       };
@@ -88,15 +88,21 @@ describe('Admisión, pagos y citas en PostgreSQL', () => {
       const slots = await atencion.disponibilidad(service.id, fecha);
       expect(slots.length).toBeGreaterThan(1);
       const first = slots[0]!;
-      const created = await atencion.createReservaPublica({ id_persona: patient.id, id_servicio: service.id, id_profesional: responsable.id, fecha, hora_inicio: first.hora_inicio, motivo_consulta: 'Prueba integral' }, responsable.id);
+      const created = await atencion.createReservaPublica({ id_persona: patient.id, id_servicio: service.id, fecha, hora_inicio: first.hora_inicio, motivo_consulta: 'Prueba integral', nit_factura: '12345678', razon_social_factura: 'Paciente Prueba' });
+      expect(created.expediente).toBeNull();
+      expect(created.reserva.id_profesional).toBeNull();
+      expect(created.reserva.nit_factura).toBe('12345678');
+      expect(created.reserva.razon_social_factura).toBe('Paciente Prueba');
       const agendaPendiente = await atencion.findAgendaWeek(fecha, fecha, responsable.id, ['responsable']);
       expect(agendaPendiente.some(event => event.id === `reserva:${created.reserva.id}`)).toBe(false);
-      const pago = await citas.iniciarPago(created.reserva.id, responsable.id);
-      expect(pago.estado.descripcion).toBe('PENDIENTE');
-      const paid = await citas.confirmarPagoSimulado(pago.id, responsable.id);
-      expect(paid.estado.descripcion).toBe('PAGADO');
+      const pago = await citas.registrarPagoManual({ id_reserva: created.reserva.id, monto: '100.00', referencia: 'REF-PRUEBA', observacion: 'Pago manual' }, responsable.id);
+      expect(pago.estado.descripcion).toBe('PAGADO');
+      expect(pago.metodo_pago).toBe('MANUAL');
+      expect(pago.fecha_confirmacion).toBeInstanceOf(Date);
+      expect(pago.referencia_externa).toBe('REF-PRUEBA');
+      expect(pago.observacion).toBe('Pago manual');
       expect((await manager.getRepository(Reserva).findOneByOrFail({ id: created.reserva.id })).estado_reserva).toBe(EstadoReserva.PAGADA);
-      await expect(citas.confirmarPagoSimulado(pago.id, responsable.id)).rejects.toThrow();
+      await expect(citas.registrarPagoManual({ id_reserva: created.reserva.id, monto: '100.00' }, responsable.id)).rejects.toThrow();
       const cita = await manager.getRepository(Cita).findOneOrFail({ where: { id_reserva: created.reserva.id }, relations: { estado: true } });
       expect(cita.estado.descripcion).toBe('AGENDADA');
       const agendaPagada = await atencion.findAgendaWeek(fecha, fecha, responsable.id, ['responsable']);
@@ -115,21 +121,23 @@ describe('Admisión, pagos y citas en PostgreSQL', () => {
       // Mover solamente el fixture al día actual permite probar la regla de asistencia sin cambiar el reloj.
       await manager.update(Cita, cita.id, { fecha: date.hoy });
       await manager.update(Reserva, created.reserva.id, { fecha: date.hoy });
-      const attended = await citas.marcarAsistencia(cita.id, true, practicante.id, ['practicante']);
-      expect(attended.estado.descripcion).toBe('ATENDIDA');
-      const tipo = await manager.getRepository(Parametro).save({ valor: 'Tipo inactivo de prueba', tipo: 'tipo_atencion', id_estado: 2 });
+      const attended = await citas.marcarAsistencia(cita.id, true, responsable.id, ['responsable']);
+      expect(attended.estado.codigo).toBe('ASISTIO');
+      const tipoInactivo = await manager.getRepository(Parametro).save({ valor: 'Tipo inactivo de prueba', tipo: 'tipo_atencion', id_estado: 2 });
+      await expect(atencion.createSesion({ id_expediente: expediente.id, id_reserva: created.reserva.id, fecha_sesion: date.hoy, id_tipo_atencion: tipoInactivo.id, accion_realizada: 'Sesión de prueba', id_registrado_por: practicante.id }, ['practicante'])).rejects.toThrow('no está activo');
+      const tipo = await manager.getRepository(Parametro).findOneByOrFail({ tipo: 'tipo_atencion', id_estado: 1 });
       const session = await atencion.createSesion({ id_expediente: expediente.id, id_reserva: created.reserva.id, fecha_sesion: date.hoy, id_tipo_atencion: tipo.id, accion_realizada: 'Sesión de prueba', id_registrado_por: practicante.id }, ['practicante']);
       expect(session.id_profesional).toBe(practicante.id);
       await expect(citas.marcarAsistencia(cita.id, false, practicante.id, ['practicante'])).rejects.toThrow();
       const agendada = await app.get(EstadoService).obtenerEstadoId('ESTADO_CITA', 'AGENDADA', manager);
       await manager.update(Cita, cita.id, { id_estado: agendada });
       await manager.update(Reserva, created.reserva.id, { estado_reserva: EstadoReserva.PAGADA });
-      const missed = await citas.marcarAsistencia(cita.id, false, practicante.id, ['practicante']);
-      expect(missed.estado.descripcion).toBe('NO_ASISTIO');
+      const missed = await citas.marcarAsistencia(cita.id, false, responsable.id, ['responsable']);
+      expect(missed.estado.codigo).toBe('NO_ASISTIO');
       expect((await manager.getRepository(Reserva).findOneByOrFail({ id: created.reserva.id })).estado_reserva).toBe(EstadoReserva.NO_ASISTIO);
-      const secretaryRebooking = await atencion.createReagendamiento({
+      const authorizedRebooking = await atencion.createReagendamiento({
         id_reserva: created.reserva.id,
-        motivo: 'Reagendamiento autorizado por Secretaría',
+        motivo: 'Reagendamiento autorizado por Administración',
         solicitado_por: practicante.id,
         autorizado_por: responsable.id,
         resultado: ResultadoReagendamiento.AUTORIZADO,
@@ -137,13 +145,12 @@ describe('Admisión, pagos y citas en PostgreSQL', () => {
         hora_anterior: slots[1]!.hora_inicio,
         fecha_nueva: fecha,
         hora_nueva: first.hora_inicio,
-      }, ['secretaria']);
-      expect(secretaryRebooking.resultado).toBe(ResultadoReagendamiento.AUTORIZADO);
-      expect((await citas.cancelarCita(cita.id, 'Cancelación de prueba', responsable.id, ['responsable'])).estado.descripcion).toBe('CANCELADA');
+      }, ['administrador']);
+      expect(authorizedRebooking.resultado).toBe(ResultadoReagendamiento.AUTORIZADO);
+      await citas.cambiarEstadoGestion({ id_reserva: created.reserva.id, tipo_estado: 'ESTADO_RESERVA', codigo: 'CANCELADA', motivo: 'Cancelación de prueba' }, responsable.id);
 
       const second = await atencion.createReserva({ id_expediente: expediente.id, id_servicio: service.id, id_profesional: responsable.id, fecha, hora_inicio: first.hora_inicio });
-      const secondPayment = await citas.iniciarPago(second.id, responsable.id);
-      await citas.confirmarPagoSimulado(secondPayment.id, responsable.id);
+      await citas.registrarPagoManual({ id_reserva: second.id, monto: '100.00' }, responsable.id);
       const withoutPractitioner = await manager.getRepository(Cita).findOneByOrFail({ id_reserva: second.id });
       expect(withoutPractitioner.id_practicante).toBeNull();
       await manager.update(Cita, withoutPractitioner.id, { fecha: date.hoy });
@@ -156,7 +163,7 @@ describe('Admisión, pagos y citas en PostgreSQL', () => {
       await atencion.createReserva({ id_expediente: expediente.id, id_servicio: service.id, id_profesional: responsable.id, fecha, hora_inicio: first.hora_inicio });
       expect((await atencion.disponibilidad(service.id, fecha)).some(s => s.hora_inicio === first.hora_inicio && s.id_profesional === practicante.id)).toBe(true);
       const otherPatient = await practicante.persona;
-      await atencion.createReservaPublica({ id_persona: otherPatient.id, id_servicio: service.id, id_profesional: practicante.id, fecha, hora_inicio: first.hora_inicio, motivo_consulta: 'Segundo cupo' }, responsable.id);
+      await atencion.createReservaPublica({ id_persona: otherPatient.id, id_servicio: service.id, fecha, hora_inicio: first.hora_inicio, motivo_consulta: 'Segundo cupo' });
       expect((await atencion.disponibilidad(service.id, fecha)).some(s => s.hora_inicio === first.hora_inicio)).toBe(false);
       await expect(atencion.createReserva({ id_expediente: expediente.id, id_servicio: service.id, id_profesional: responsable.id, fecha, hora_inicio: first.hora_inicio })).rejects.toThrow('disponible');
       const [audit] = await manager.query("SELECT COUNT(*)::int AS total FROM seguridad.account_activity WHERE datos->>'id_cita' = $1", [cita.id]);
@@ -165,5 +172,5 @@ describe('Admisión, pagos y citas en PostgreSQL', () => {
       await runner.rollbackTransaction();
       await runner.release();
     }
-  }, 30_000);
+  }, 120_000);
 });

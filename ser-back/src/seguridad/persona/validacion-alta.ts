@@ -2,7 +2,7 @@ export const reglasPersona = {
   nombres: { label: 'Nombres', min: 1, max: 50, pattern: /^[\p{L}\p{M}][\p{L}\p{M} '\u2019-]*$/u },
   primer_apellido: { label: 'Primer apellido', min: 1, max: 50, pattern: /^[\p{L}\p{M}][\p{L}\p{M} '\u2019-]*$/u },
   segundo_apellido: { label: 'Segundo apellido', min: 1, max: 50, pattern: /^[\p{L}\p{M}][\p{L}\p{M} '\u2019-]*$/u },
-  nro_documento: { label: 'Carnet de identidad', min: 5, max: 12, pattern: /^[a-z0-9]+$/i },
+  nro_documento: { label: 'Carnet de identidad', min: 5, max: 12, pattern: /^\d+$/ },
   complemento: { label: 'Complemento', min: 0, max: 5, pattern: /^[a-z0-9]+$/i },
   procedencia: { label: 'Procedencia / Municipio', min: 2, max: 50, pattern: /^(?=.*[\p{L}\p{N}])[\p{L}\p{M}\p{N} .,'-]+$/u },
   movil: { label: 'Celular', min: 8, max: 8, pattern: /^\d+$/ },
@@ -41,7 +41,8 @@ export function errorDatoPersona(campo: CampoPersona, value: unknown, hoy = hoyL
   const longitud = [...texto].length;
   if (longitud < min || longitud > max) return min === max ? `debe tener exactamente ${max} caracteres` : `debe tener entre ${Math.max(min, 1)} y ${max} caracteres`;
   if (!pattern.test(texto)) {
-    return campo === 'movil' ? 'solo admite dígitos' : 'contiene caracteres o un formato no permitido';
+    if (campo === 'correo_personal') return 'ingresa un correo electrónico válido';
+    return campo === 'movil' || campo === 'nro_documento' ? 'solo admite dígitos' : 'contiene caracteres o un formato no permitido';
   }
 }
 

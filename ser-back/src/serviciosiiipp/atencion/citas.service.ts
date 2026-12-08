@@ -4,8 +4,10 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager } from 'typeorm';
 import { randomUUID } from 'node:crypto';
 import { EstadoService } from '../../seguridad/estado/estado.service.js';
+import { Estado } from '../../seguridad/estado/entities/estado.entity.js';
 import { AccountActivity } from '../../seguridad/usuario/entities/account-activity.entity.js';
 import { ServicioPersonal } from '../servicio_personal/entities/servicio_personal.entity.js';
+import { Servicio } from '../servicio/entities/servicio.entity.js';
 import { Reserva } from './entities/reserva.entity.js';
 import { Cita } from './entities/cita.entity.js';
 import { Pago } from './entities/pago.entity.js';
@@ -13,6 +15,7 @@ import { Expediente } from './entities/expediente.entity.js';
 import { Reagendamiento } from './entities/reagendamiento.entity.js';
 import { EstadoPago, EstadoReserva, ResultadoReagendamiento } from './atencion.enums.js';
 import { ReagendarCitaInput } from './dto/atencion.input.js';
+import { CambiarEstadoGestionInput, RegistrarPagoManualInput } from './dto/atencion.input.js';
 import { AtencionService } from './atencion.service.js';
 import { appointmentHasStarted, isConfirmedForAttendance } from './citas-rules.js';
 
@@ -21,19 +24,36 @@ export class CitasService {
   constructor(
     @InjectDataSource('services') private readonly db: DataSource,
     private readonly estados: EstadoService,
-    @Inject(forwardRef(() => AtencionService)) private readonly atencion: Pick<AtencionService, 'disponibilidadConManager'>,
+    @Inject(forwardRef(() => AtencionService)) private readonly atencion: Pick<AtencionService, 'disponibilidadConManager' | 'ensureExpedienteForPaidReservation'>,
   ) {}
 
   private async audit(manager: EntityManager, actor: string, accion: string, datos: Record<string, unknown>) {
     await manager.getRepository(AccountActivity).save({ id: randomUUID(), id_usuario: actor, id_actor: actor, accion, datos, fecha: new Date() });
   }
 
-  private async authorize(cita: Cita, actor: string, roles: string[], assignment = false, allowSecretary = false) {
+  private async authorize(cita: Cita, actor: string, roles: string[], assignment = false, manager: EntityManager = this.db.manager) {
     const elevated = roles.some(r => ['administrador', 'coordinador'].includes(r.toLocaleLowerCase()));
-    const secretaryRebooking = allowSecretary && roles.some(r => r.toLocaleLowerCase() === 'secretaria');
-    if (!elevated && !secretaryRebooking && cita.id_responsable !== actor && (assignment || cita.id_practicante !== actor)) {
+    if (assignment && roles.some(r => r.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes('responsable'))) {
+      const responsible = await manager.getRepository(ServicioPersonal).createQueryBuilder('a')
+        .innerJoin('a.rol', 'r').innerJoin('a.usuario', 'u')
+        .where('a.id_servicio = :service AND a.id_usuario = :actor AND a.id_estado = 1 AND r.id_estado = 1 AND u.id_estado = 1 AND u._deleted_at IS NULL', { service: cita.id_servicio, actor })
+        .andWhere("LOWER(r.descripcion) LIKE '%responsable%'")
+        .andWhere('a.fecha_inicio <= :fecha AND (a.fecha_fin IS NULL OR a.fecha_fin >= :fecha)', { fecha: cita.fecha })
+        .getExists();
+      if (responsible) return;
+    }
+    if (!elevated && cita.id_responsable !== actor && (assignment || cita.id_practicante !== actor)) {
       throw new ForbiddenException('No tiene permiso sobre esta cita');
     }
+  }
+
+  private async isResponsibleForService(manager: EntityManager, serviceId: string, userId: string, date: string): Promise<boolean> {
+    return manager.getRepository(ServicioPersonal).createQueryBuilder('a')
+      .innerJoin('a.rol', 'r').innerJoin('a.usuario', 'u')
+      .where('a.id_servicio = :serviceId AND a.id_usuario = :userId AND a.id_estado = 1 AND r.id_estado = 1 AND u.id_estado = 1 AND u._deleted_at IS NULL', { serviceId, userId })
+      .andWhere("LOWER(r.descripcion) LIKE '%responsable%'")
+      .andWhere('a.fecha_inicio <= :date AND (a.fecha_fin IS NULL OR a.fecha_fin >= :date)', { date })
+      .getExists();
   }
 
   private async lock(manager: EntityManager, key: string) {
@@ -50,85 +70,123 @@ export class CitasService {
     return this.db.getRepository(Pago).find({ where: { id_reserva: id }, relations: { estado: true }, order: { fecha_inicio: 'DESC' } });
   }
 
-  async iniciarPago(idReserva: string, actor: string) {
+  /** Registra el pago manual y agenda la reserva de forma atómica. */
+  async registrarPagoManual(input: RegistrarPagoManualInput, actor: string) {
+    const monto = Number(input.monto);
+    if (!Number.isFinite(monto) || monto <= 0 || monto > 99999999.99) throw new BadRequestException('El monto debe ser mayor a cero');
     return this.db.transaction(async manager => {
-      const reserva = await this.reservation(manager, idReserva);
-      if (![EstadoReserva.RESERVADA, EstadoReserva.PENDIENTE_PAGO].includes(reserva.estado_reserva) || reserva.estado_pago === EstadoPago.PAGADO) {
-        throw new BadRequestException('La reserva no admite iniciar un pago');
-      }
-      const idEstado = await this.estados.obtenerEstadoId('ESTADO_PAGO', 'PENDIENTE', manager);
-      if (await manager.getRepository(Pago).existsBy({ id_reserva: idReserva, id_estado: idEstado })) throw new BadRequestException('Ya existe un pago pendiente');
-      // El importe proviene de la reserva o de la tarifa del servidor, nunca del cliente.
-      const monto = reserva.monto ?? process.env.PAGO_SIMULADO_MONTO ?? '0.00';
-      if (monto == null || !Number.isFinite(Number(monto)) || Number(monto) < 0) throw new BadRequestException('La reserva requiere un monto definido por el servidor');
-      const pago = await manager.getRepository(Pago).save(manager.getRepository(Pago).create({
-        id: randomUUID(), id_reserva: idReserva, monto: String(monto), moneda: 'BOB', metodo_pago: 'SIMULADO', id_estado: idEstado,
-        referencia_externa: null, id_transaccion_proveedor: null, fecha_inicio: new Date(), fecha_confirmacion: null, comprobante_url: null,
-      }));
-      reserva.estado_reserva = EstadoReserva.PENDIENTE_PAGO;
-      reserva.estado_pago = EstadoPago.PENDIENTE;
-      reserva.vence_pago ??= new Date(Date.now() + 15 * 60_000);
-      if (reserva.vence_pago <= new Date()) throw new BadRequestException('La reserva ha expirado');
-      await manager.save(reserva);
-      await this.audit(manager, actor, 'INICIAR_PAGO', { id_pago: pago.id, id_reserva: idReserva });
-      return manager.getRepository(Pago).findOneOrFail({ where: { id: pago.id }, relations: { estado: true } });
-    });
-  }
-
-  async confirmarPagoSimulado(idPago: string, actor: string) {
-    return this.confirmarPago(idPago, actor, true);
-  }
-
-  async verificarPagoReserva(id: string, actor: string) {
-    return this.db.transaction(async manager => {
-      const reserva = await this.reservation(manager, id);
-      if (reserva.estado_pago !== EstadoPago.PENDIENTE || !reserva.comprobante_mime_type) throw new BadRequestException('La reserva no tiene comprobante pendiente de verificacion');
-      const pago = await manager.getRepository(Pago).save({
-        id: randomUUID(), id_reserva: id, monto: reserva.monto ?? '0.00', moneda: 'BOB', metodo_pago: 'TRANSFERENCIA',
-        id_estado: await this.estados.obtenerEstadoId('ESTADO_PAGO', 'PENDIENTE', manager),
-        fecha_inicio: new Date(), referencia_externa: null, id_transaccion_proveedor: null, fecha_confirmacion: null, comprobante_url: null,
-      });
-      await this.confirmarPago(pago.id, actor, false, manager);
-      return manager.getRepository(Reserva).findOneByOrFail({ id });
-    });
-  }
-
-  private async confirmarPago(idPago: string, actor: string, simulado: boolean, existingManager?: EntityManager): Promise<Pago> {
-    const execute = async (manager: EntityManager) => {
-      const candidate = await manager.getRepository(Pago).findOneBy({ id: idPago });
-      if (!candidate) throw new NotFoundException('No existe el pago');
-      const reserva = await this.reservation(manager, candidate.id_reserva);
-      const pago = await manager.getRepository(Pago).findOneOrFail({ where: { id: idPago }, lock: { mode: 'pessimistic_write' } });
-      const pending = await this.estados.obtenerEstadoId('ESTADO_PAGO', 'PENDIENTE', manager);
-      if (pago.id_estado !== pending || reserva.estado_pago === EstadoPago.PAGADO || (simulado && (pago.metodo_pago !== 'SIMULADO' || reserva.estado_reserva !== EstadoReserva.PENDIENTE_PAGO || !reserva.vence_pago || reserva.vence_pago <= new Date()))) {
-        throw new BadRequestException('El pago ya fue confirmado o la reserva ha expirado');
+      const reserva = await this.reservation(manager, input.id_reserva);
+      if (reserva.estado_reserva !== EstadoReserva.RESERVADA || reserva.estado_pago === EstadoPago.PAGADO) {
+        throw new BadRequestException('La reserva no admite registrar un pago');
       }
       await this.lock(manager, `reserva-${reserva.id_servicio}-${reserva.fecha}`);
       const responsable = await this.obtenerResponsable(manager, reserva.id_servicio, reserva.fecha);
       await this.lock(manager, `profesional-${responsable}-${reserva.fecha}`);
-      await this.validateSlot(manager, reserva, responsable);
-      pago.id_estado = await this.estados.obtenerEstadoId('ESTADO_PAGO', 'PAGADO', manager);
-      pago.fecha_confirmacion = new Date();
-      pago.id_transaccion_proveedor = `${simulado ? 'SIM' : 'VER'}-${randomUUID()}`;
+      const expediente = await this.atencion.ensureExpedienteForPaidReservation(manager, reserva, responsable);
+      reserva.id_expediente = expediente.id;
+      reserva.id_profesional = responsable;
+      await this.validateSlot(manager, reserva, responsable, 60);
+      const pagoRepository = manager.getRepository(Pago);
+      const pago = await pagoRepository.createQueryBuilder('pago').setLock('pessimistic_write')
+        .where('pago.id_reserva = :id', { id: reserva.id }).orderBy('pago.fecha_inicio', 'DESC').getOne();
+      const now = new Date();
+      const pagadoId = await this.estados.obtenerEstadoId('ESTADO_PAGO', 'PAGADO', manager);
+      const savedPayment = await pagoRepository.save(pagoRepository.create({
+        ...(pago ?? {}), id: pago?.id ?? randomUUID(), id_reserva: reserva.id, monto: input.monto,
+        moneda: 'BOB', metodo_pago: 'MANUAL', id_estado: pagadoId,
+        referencia_externa: input.referencia?.trim() || null,
+        id_transaccion_proveedor: null,
+        fecha_inicio: pago?.fecha_inicio ?? now,
+        fecha_confirmacion: now,
+        observacion: input.observacion?.trim() || null,
+      }));
+      const estadoReserva = await this.estados.obtenerEstadoId('ESTADO_RESERVA', 'PAGADA', manager);
       reserva.estado_pago = EstadoPago.PAGADO;
       reserva.estado_reserva = EstadoReserva.PAGADA;
-      reserva.id_transaccion_pasarela = pago.id_transaccion_proveedor;
+      reserva.id_estado = estadoReserva;
+      reserva.monto = input.monto;
       reserva.vence_pago = null;
-      const expediente = await manager.getRepository(Expediente).findOneByOrFail({ id: reserva.id_expediente });
-      expediente.id_responsable ??= responsable;
-      await manager.save(expediente);
       const cita = await manager.getRepository(Cita).save(manager.getRepository(Cita).create({
-        id: randomUUID(), id_reserva: reserva.id, id_expediente: reserva.id_expediente, id_servicio: reserva.id_servicio,
+        id: randomUUID(), id_reserva: reserva.id, id_expediente: expediente.id, id_servicio: reserva.id_servicio,
         id_responsable: responsable, id_practicante: null, fecha: reserva.fecha, hora_inicio: reserva.hora_inicio, hora_fin: reserva.hora_fin,
-        id_estado: await this.estados.obtenerEstadoId('ESTADO_CITA', 'AGENDADA', manager), motivo: expediente.motivo_consulta, fecha_creacion: new Date(),
+        id_estado: await this.estados.obtenerEstadoId('ESTADO_CITA', 'AGENDADA', manager), motivo: reserva.motivo_consulta ?? expediente.motivo_consulta, fecha_creacion: now,
       }));
       await manager.save(reserva);
-      await manager.save(pago);
-      await this.audit(manager, actor, simulado ? 'CONFIRMAR_PAGO_SIMULADO' : 'VERIFICAR_PAGO', { id_pago: pago.id, id_reserva: reserva.id, id_cita: cita.id });
-      await this.audit(manager, actor, 'CREAR_CITA', { id_cita: cita.id, id_responsable: responsable });
-      return manager.getRepository(Pago).findOneOrFail({ where: { id: pago.id }, relations: { estado: true } });
-    };
-    return existingManager ? execute(existingManager) : this.db.transaction(execute);
+      expediente.id_responsable ??= responsable;
+      await manager.save(expediente);
+      await this.audit(manager, actor, 'REGISTRAR_PAGO_MANUAL', { id_pago: savedPayment.id, id_reserva: reserva.id, id_cita: cita.id, monto, referencia: savedPayment.referencia_externa, observacion: savedPayment.observacion });
+      return pagoRepository.findOneOrFail({ where: { id: savedPayment.id }, relations: { estado: true } });
+    });
+  }
+
+  /** Cambia un estado administrable y conserva actor, motivo y valores anterior/nuevo. */
+  async cambiarEstadoGestion(input: CambiarEstadoGestionInput, actor: string) {
+    if (!input.motivo.trim()) throw new BadRequestException('El motivo es obligatorio');
+    return this.db.transaction(async manager => {
+      const reserva = await this.reservation(manager, input.id_reserva);
+      const estado = await manager.getRepository(Estado).findOneBy({ tipo: input.tipo_estado, codigo: input.codigo, id_estado: 1 });
+      if (!estado) throw new BadRequestException('El estado seleccionado no pertenece al tipo indicado');
+      const pagoRepository = manager.getRepository(Pago);
+      const citaRepository = manager.getRepository(Cita);
+      let anterior: string | null = null;
+      let entityId: string | null = null;
+      if (input.tipo_estado === 'ESTADO_RESERVA') {
+        if (input.codigo === 'PAGADA') throw new BadRequestException('Use Registrar pago para marcar una reserva pagada');
+        if (input.codigo === 'REAGENDADA') throw new BadRequestException('Use el flujo de reagendamiento para cambiar la fecha de una reserva');
+        if (!['RESERVADA', 'CANCELADA', 'EXPIRADA'].includes(input.codigo)) throw new BadRequestException('La reserva no admite ese estado administrativo');
+        if (input.codigo === 'RESERVADA' && reserva.estado_pago === EstadoPago.PAGADO) throw new BadRequestException('Una reserva pagada no puede volver a estado reservada');
+        if (input.codigo === 'EXPIRADA' && reserva.estado_pago === EstadoPago.PAGADO) throw new BadRequestException('Una reserva pagada no puede expirar');
+        anterior = reserva.estado_reserva;
+        reserva.estado_reserva = ({ RESERVADA: EstadoReserva.RESERVADA, CANCELADA: EstadoReserva.CANCELADA, EXPIRADA: EstadoReserva.EXPIRADA } as const)[input.codigo as 'RESERVADA' | 'CANCELADA' | 'EXPIRADA'];
+        reserva.id_estado = estado.id;
+        reserva.vence_pago = null;
+        await manager.save(reserva);
+        const cita = await citaRepository.findOneBy({ id_reserva: reserva.id });
+        if (cita && ['CANCELADA', 'EXPIRADA'].includes(input.codigo)) {
+          cita.id_estado = await this.estados.obtenerEstadoId('ESTADO_CITA', 'CANCELADA', manager);
+          await manager.save(cita); entityId = cita.id;
+        }
+      } else if (input.tipo_estado === 'ESTADO_PAGO') {
+        if (input.codigo === 'PAGADO') throw new BadRequestException('Use Registrar pago para confirmar el pago y agendar');
+        if (!['PENDIENTE', 'NO_PAGADO'].includes(input.codigo)) throw new BadRequestException('El estado del pago no es administrable desde esta operación');
+        if (reserva.estado_reserva !== EstadoReserva.RESERVADA) throw new BadRequestException('Solo una reserva sin pagar admite cambiar el estado de pago');
+        const rows = await pagoRepository.find({ where: { id_reserva: reserva.id }, order: { fecha_inicio: 'DESC' }, take: 1, lock: { mode: 'pessimistic_write' } });
+        let pago = rows[0];
+        if (pago && pago.id_estado === await this.estados.obtenerEstadoId('ESTADO_PAGO', 'PAGADO', manager)) throw new BadRequestException('El pago ya fue confirmado');
+        anterior = pago ? (await manager.getRepository(Estado).findOneBy({ id: pago.id_estado }))?.codigo ?? 'PENDIENTE' : 'SIN_PAGO';
+        if (!pago) {
+          const servicio = await manager.getRepository(Servicio).findOneBy({ id: reserva.id_servicio });
+          const amount = servicio?.monto_base ?? '0.00';
+          pago = pagoRepository.create({ id: randomUUID(), id_reserva: reserva.id, monto: amount, moneda: 'BOB', metodo_pago: 'MANUAL', id_estado: estado.id, referencia_externa: null, id_transaccion_proveedor: null, fecha_inicio: new Date(), fecha_confirmacion: null, observacion: null });
+        } else { pago.id_estado = estado.id; pago.fecha_confirmacion = null; }
+        const saved = await pagoRepository.save(pago); entityId = saved.id;
+        reserva.estado_pago = input.codigo === 'PENDIENTE' ? EstadoPago.PENDIENTE : null;
+        await manager.save(reserva);
+      } else if (input.tipo_estado === 'ESTADO_CITA') {
+        if (['ASISTIO', 'NO_ASISTIO'].includes(input.codigo)) throw new BadRequestException('La asistencia se registra con la operación de asistencia');
+        if (input.codigo === 'REAGENDADA') throw new BadRequestException('Use el flujo de reagendamiento para cambiar la fecha');
+        const cita = await citaRepository.findOne({ where: { id_reserva: reserva.id }, lock: { mode: 'pessimistic_write' } });
+        if (!cita) throw new BadRequestException('La reserva aún no tiene una cita agendada');
+        const current = await manager.getRepository(Estado).findOneBy({ id: cita.id_estado });
+        anterior = current?.codigo ?? current?.descripcion ?? null;
+        if (input.codigo === 'AGENDADA') {
+          if (reserva.estado_pago !== EstadoPago.PAGADO) throw new BadRequestException('Solo una reserva pagada puede tener cita agendada');
+          await this.lock(manager, `reserva-${reserva.id_servicio}-${reserva.fecha}`);
+          await this.lock(manager, `profesional-${cita.id_responsable}-${reserva.fecha}`);
+          await this.validateSlot(manager, reserva, cita.id_responsable, 60);
+        } else if (input.codigo !== 'CANCELADA') throw new BadRequestException('La cita no admite ese estado administrativo');
+        cita.id_estado = estado.id;
+        await manager.save(cita); entityId = cita.id;
+        if (input.codigo === 'CANCELADA') {
+          reserva.estado_reserva = EstadoReserva.CANCELADA;
+          const cancelledReservation = await manager.getRepository(Estado).findOneBy({ tipo: 'ESTADO_RESERVA', codigo: 'CANCELADA' });
+          if (cancelledReservation) reserva.id_estado = cancelledReservation.id;
+          await manager.save(reserva);
+        }
+      } else throw new BadRequestException('Tipo de estado no reconocido');
+      await this.audit(manager, actor, 'CAMBIAR_ESTADO_GESTION', { id_reserva: reserva.id, id_registro: entityId, tipo: input.tipo_estado, anterior, nuevo: input.codigo, motivo: input.motivo.trim(), fecha: new Date().toISOString() });
+      return manager.getRepository(Reserva).findOneOrFail({ where: { id: reserva.id }, relations: { pagos: { estado: true }, estado: true } });
+    });
   }
 
   async obtenerResponsable(manager: EntityManager, servicio: string, fecha: string) {
@@ -141,17 +199,18 @@ export class CitasService {
     return assignment.id_usuario;
   }
 
-  private async validateSlot(manager: EntityManager, reserva: Reserva, profesional: string) {
-    const slots = await this.atencion.disponibilidadConManager(manager, reserva.id_servicio, reserva.fecha, reserva.id);
+  private async validateSlot(manager: EntityManager, reserva: Reserva, profesional: string, minimumLeadMinutes = 0) {
+    const slots = await this.atencion.disponibilidadConManager(manager, reserva.id_servicio, reserva.fecha, reserva.id, undefined, minimumLeadMinutes);
     if (!slots.some(s => s.hora_inicio === reserva.hora_inicio && s.hora_fin === reserva.hora_fin && s.id_profesional === profesional)) {
       throw new BadRequestException('No existe disponibilidad o capacidad para esta cita');
     }
   }
 
-  async asignarPracticante(id: string, practicante: string, actor: string, roles: string[]) {
-    return this.db.transaction(async manager => {
+  /** Valida y registra la asignación en una transacción propia o compartida con el caso. */
+  async asignarPracticante(id: string, practicante: string, actor: string, roles: string[], transaction?: EntityManager) {
+    const save = async (manager: EntityManager) => {
       const cita = await this.cita(manager, id);
-      await this.authorize(cita, actor, roles, true);
+      await this.authorize(cita, actor, roles, true, manager);
       this.assertOpen(cita);
       await this.lock(manager, `profesional-${practicante}-${cita.fecha}`);
       await this.validatePractitioner(manager, cita, practicante);
@@ -160,7 +219,41 @@ export class CitasService {
       await manager.update(Cita, cita.id, { id_practicante: practicante });
       await this.audit(manager, actor, 'ASIGNAR_PRACTICANTE', { id_cita: id, anterior, id_practicante: practicante, id_responsable: cita.id_responsable });
       return cita;
-    });
+    };
+    return transaction ? save(transaction) : this.db.transaction(save);
+  }
+
+  /** Lista practicantes que pueden atender todas las citas pendientes del caso. */
+  async candidatosParaExpediente(id: string, actor: string, roles: string[]): Promise<Array<{ id: string; name: string }>> {
+    const manager = this.db.manager;
+    const citas = await manager.getRepository(Cita).createQueryBuilder('c')
+      .innerJoin('c.estado', 'e')
+      .where('c.id_expediente = :id', { id })
+      .andWhere('e.descripcion IN (:...states)', { states: ['AGENDADA', 'REAGENDADA'] })
+      .getMany();
+    if (!citas.length) return [];
+    for (const cita of citas) await this.authorize(cita, actor, roles, true, manager);
+    const candidates = await manager.getRepository(ServicioPersonal).createQueryBuilder('a')
+      .innerJoin('a.rol', 'r', 'r.id_estado = 1')
+      .innerJoin('a.usuario', 'u', 'u.id_estado = 1 AND u._deleted_at IS NULL')
+      .innerJoin('u.persona', 'p', 'p._deleted_at IS NULL')
+      .select('DISTINCT u.id', 'id')
+      .addSelect("concat_ws(' ', p.nombres, p.primer_apellido, p.segundo_apellido)", 'name')
+      .where('a.id_servicio = :servicio AND a.id_estado = 1', { servicio: citas[0]!.id_servicio })
+      .andWhere("LOWER(r.descripcion) LIKE '%practicante%'")
+      .orderBy('name')
+      .getRawMany<{ id: string; name: string }>();
+
+    const available: typeof candidates = [];
+    for (const candidate of candidates) {
+      try {
+        for (const cita of citas) await this.validatePractitioner(manager, cita, candidate.id);
+        available.push(candidate);
+      } catch (error) {
+        if (!(error instanceof BadRequestException)) throw error;
+      }
+    }
+    return available;
   }
 
   private async validatePractitioner(manager: EntityManager, cita: Cita, practicante: string) {
@@ -199,36 +292,24 @@ export class CitasService {
   async marcarAsistencia(id: string, asistio: boolean, actor: string, roles: string[]) {
     return this.db.transaction(async manager => {
       const cita = await this.cita(manager, id);
-      await this.authorize(cita, actor, roles);
-      this.assertOpen(cita);
+      const isResponsible = roles.some(role => role.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes('responsable'));
+      if (!isResponsible || !await this.isResponsibleForService(manager, cita.id_servicio, actor, cita.fecha)) {
+        throw new ForbiddenException('Solo el responsable vigente del servicio puede registrar asistencia');
+      }
+      const appointmentState = (cita.estado.codigo ?? cita.estado.descripcion).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+      if (!['AGENDADA', 'REAGENDADA'].includes(appointmentState)) throw new BadRequestException('La cita no está agendada para registrar asistencia');
       if (!appointmentHasStarted(cita.fecha, cita.hora_inicio)) throw new BadRequestException('Solo puede registrar asistencia después de la hora de la cita');
-      const estado = asistio ? 'ATENDIDA' : 'NO_ASISTIO';
+      const estado = asistio ? 'ASISTIO' : 'NO_ASISTIO';
       cita.id_estado = await this.estados.obtenerEstadoId('ESTADO_CITA', estado, manager);
       const reserva = await this.reservation(manager, cita.id_reserva);
       if (!isConfirmedForAttendance(reserva.estado_reserva)) {
         throw new BadRequestException('La reserva no está confirmada para registrar asistencia');
       }
-      reserva.estado_reserva = asistio ? EstadoReserva.ATENDIDA : EstadoReserva.NO_ASISTIO;
+      reserva.estado_reserva = asistio ? EstadoReserva.ASISTIO : EstadoReserva.NO_ASISTIO;
       if (!asistio) reserva.id_marcado_no_asistio_por = actor;
       await manager.save(reserva);
       await manager.save(Cita, { id: cita.id, id_estado: cita.id_estado });
       await this.audit(manager, actor, 'MARCAR_ASISTENCIA', { id_cita: id, asistio });
-      return manager.getRepository(Cita).findOneOrFail({ where: { id }, relations: { estado: true } });
-    });
-  }
-
-  async cancelarCita(id: string, motivo: string, actor: string, roles: string[]) {
-    if (!motivo.trim() || motivo.length > 300) throw new BadRequestException('Indique un motivo de hasta 300 caracteres');
-    return this.db.transaction(async manager => {
-      const cita = await this.cita(manager, id);
-      await this.authorize(cita, actor, roles);
-      this.assertOpen(cita);
-      const reserva = await this.reservation(manager, cita.id_reserva);
-      reserva.estado_reserva = EstadoReserva.CANCELADA;
-      reserva.vence_pago = null;
-      await manager.save(reserva);
-      await manager.update(Cita, id, { id_estado: await this.estados.obtenerEstadoId('ESTADO_CITA', 'CANCELADA', manager), motivo: motivo.trim() });
-      await this.audit(manager, actor, 'CANCELAR_CITA', { id_cita: id, motivo });
       return manager.getRepository(Cita).findOneOrFail({ where: { id }, relations: { estado: true } });
     });
   }
@@ -238,7 +319,7 @@ export class CitasService {
     if (!/^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(datos.hora_inicio)) throw new BadRequestException('La hora debe tener el formato HH:mm o HH:mm:ss');
     return this.db.transaction(async manager => {
       const cita = await this.cita(manager, id);
-      await this.authorize(cita, actor, roles, false, true);
+      await this.authorize(cita, actor, roles);
       if (!['AGENDADA', 'NO_ASISTIO', 'REAGENDADA'].includes(cita.estado.descripcion)) throw new BadRequestException('La cita no admite reagendamiento');
       const reserva = await this.reservation(manager, cita.id_reserva);
       await this.lock(manager, `reserva-${cita.id_servicio}-${datos.fecha}`);

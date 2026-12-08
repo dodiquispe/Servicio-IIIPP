@@ -117,3 +117,10 @@ Publica el backend mediante un proxy inverso con HTTPS en el VPS. Compose expone
 - El backend compiló, pasó lint con advertencias y aprobó las 44 pruebas unitarias. La suite E2E dejó 38 pruebas aprobadas y tres fallos ya registrados, dos de autenticación en administración y uno de filtros nulos.
 - Nuxt compiló con el preset de Vercel. En la función local, `/contacto` y `/auth/login` devolvieron 200, una ruta privada redirigió al login y la URL de la API se tomó del entorno de ejecución. El proyecto no define scripts de lint ni de pruebas. El lockfile de cada proyecto pasó la simulación offline de `npm ci`.
 - Compose pasó la validación de sintaxis. Quedan por ejecutar la construcción de la imagen Docker, el recorrido en Preview y las mediciones del tamaño de la función del backend y el arranque en frío en Vercel. El artefacto local de la función Nuxt pesó aproximadamente 6,3 MB.
+
+## 10. Continuación de pruebas en desarrollo (2026-12-08)
+
+- Backend: 99/99 unitarias, build correcto y lint con salida 0 (quedan warnings preexistentes). E2E local: 46/46, 8 archivos. Cucumber: 11/11 escenarios, 33/33 pasos.
+- Carga local solo de lectura (health y catálogo público): 20 conexiones durante 5 min, p95 47.47 ms, cero errores. En estrés p95 superó 800 ms con 200 conexiones; se recuperó al bajar a 10. Detalles y límites en `docs/calidad/RENDIMIENTO.md`.
+- `docs/calidad/CALIDAD_ISO25010.md` registra las evidencias y pendientes: cobertura global bajo el objetivo, sin Playwright/axe, sin prueba de base caída/restauración en esta continuación y sin auditoría completa de todos los formularios/guards.
+- La verificación se mantuvo en PostgreSQL local de desarrollo (`127.0.0.1`, `servicioIIIPP`). No se aplicaron cambios a Neon ni producción. No se hizo despliegue; para avanzar a producción se requiere el punto de control explícito definido en el plan de trabajo.
