@@ -1,9 +1,11 @@
 import { NestFactory } from '@nestjs/core';
 import { json, type Express } from 'express';
-import helmet from 'helmet';
+import * as helmetModule from 'helmet';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { production } from './database/database-options.js';
 import { AppModule } from './app.module.js';
+
+const { default: helmet } = helmetModule;
 
 async function createApplication() {
   const app = await NestFactory.create(AppModule, { bodyParser: false });
