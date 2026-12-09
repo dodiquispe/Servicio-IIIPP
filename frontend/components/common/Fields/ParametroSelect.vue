@@ -1,3 +1,6 @@
+<!-- Selector de parámetros activos para formularios públicos y autenticados.
+     Recibe el grupo y la selección, emite update:modelValue, consulta parametrosByTipo
+     y muestra los errores en el campo. -->
 <template>
   <v-select
     :model-value="modelValue"
@@ -54,7 +57,7 @@ onMounted(async () => {
       variables: { tipo: props.tipo },
     });
     opciones.value = result.parametrosByTipo.filter(
-      (item) => item.id_estado === 1 || (props.tipo === "tipo_atencion" && item.id_estado === 2),
+      (item) => item.id_estado === 1,
     );
   } catch (requestError) {
     error.value =

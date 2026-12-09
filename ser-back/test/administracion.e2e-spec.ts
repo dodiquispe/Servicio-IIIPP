@@ -10,6 +10,7 @@ import { randomUUID, scryptSync } from 'node:crypto';
 import request from 'supertest';
 import { databaseOptions } from '../src/database/database-options.js';
 import { UsuarioService } from '../src/seguridad/usuario/usuario.service.js';
+import { NotificacionesService } from '../src/seguridad/notificaciones/notificaciones.service.js';
 import { UsuarioResolver } from '../src/seguridad/usuario/usuario.resolver.js';
 import { Usuario } from '../src/seguridad/usuario/entities/usuario.entity.js';
 import { AccountActivity } from '../src/seguridad/usuario/entities/account-activity.entity.js';
@@ -80,7 +81,7 @@ describe('Administración: permisos, credenciales, catálogos y trazabilidad', (
       transaction: <T>(fn: (manager: typeof runner.manager) => Promise<T>) => manager.transaction(fn),
       query: (sql: string, parameters?: unknown[]) => runner.query(sql, parameters),
     } as unknown as DataSource;
-    users = new UsuarioService(manager.getRepository(Usuario), manager.getRepository(Persona), manager.getRepository(UsuarioRol), manager.getRepository(RolRecurso), manager.getRepository(SysToken), manager.getRepository(LoginActivity), bound);
+    users = new UsuarioService(manager.getRepository(Usuario), manager.getRepository(Persona), manager.getRepository(UsuarioRol), manager.getRepository(RolRecurso), manager.getRepository(SysToken), manager.getRepository(LoginActivity), bound, new NotificacionesService(bound));
     adminToken = (await users.login(admin.nombre_usuario, password)).accessToken;
     const institutions = new InstitucionReferenciaService(manager.getRepository(InstitucionReferencia));
     const module = await Test.createTestingModule({ imports: [GraphQLModule.forRoot({ driver: ApolloDriver, autoSchemaFile: true, context: ({ req }: { req: unknown }) => ({ req }) })], providers: [

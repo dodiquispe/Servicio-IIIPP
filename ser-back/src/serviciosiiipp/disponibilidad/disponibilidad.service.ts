@@ -3,6 +3,7 @@ import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'node:crypto';
 import { DataSource, Repository, type EntityManager } from 'typeorm';
 import { Cita } from '../atencion/entities/cita.entity.js';
+import { exigirPeriodoAtencion } from '../atencion/periodo-atencion.js';
 import { CreateDisponibilidadInput } from './dto/create-disponibilidad.input.js';
 import { Disponibilidad } from './entities/disponibilidad.entity.js';
 
@@ -26,7 +27,14 @@ export class DisponibilidadService {
     return query.orderBy('availability.fecha', 'ASC').addOrderBy('availability.hora_inicio', 'ASC').getMany();
   }
 
-  /** Registra un bloque para el profesional y atribuye el alta al responsable. */
+  /**
+   * Registra disponibilidad dentro del periodo y atribuye el alta al responsable.
+   * @param input Entrada con fecha, horario y tipo de bloque.
+   * @param actorId Entrada con el responsable autenticado.
+   * @param userId Entrada con el profesional destinatario.
+   * @returns Salida con la disponibilidad registrada.
+   * @throws La hora final debe ser posterior a la inicial, la fecha es pasada o queda fuera del periodo.
+   */
   async create(input: CreateDisponibilidadInput, actorId: string, userId: string): Promise<Disponibilidad> {
     if (toMinutes(input.hora_inicio) >= toMinutes(input.hora_fin)) {
       throw new BadRequestException('La hora final debe ser posterior a la inicial');
@@ -36,6 +44,7 @@ export class DisponibilidadService {
     }
     return this.dataSource.transaction(async (manager) => {
       const services = await this.requireManagedServices(manager, actorId, userId, input.fecha);
+      await exigirPeriodoAtencion(manager, input.fecha);
       await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`profesional-${userId}-${input.fecha}`]);
       const day = new Intl.DateTimeFormat('es-BO', { weekday: 'long', timeZone: 'UTC' })
         .format(new Date(`${input.fecha}T00:00:00Z`));

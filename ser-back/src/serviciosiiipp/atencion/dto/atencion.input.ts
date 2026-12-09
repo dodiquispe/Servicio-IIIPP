@@ -298,6 +298,13 @@ export class CerrarExpedienteInput {
   @IsString()
   @MaxLength(10000)
   derivaciones?: string;
+
+  @Field(() => String, { nullable: true })
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(50)
+  id_servicio_destino?: string;
 }
 
 @InputType()

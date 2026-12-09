@@ -15,7 +15,9 @@ function createService(citas: Array<{ id_responsable: string }>) {
   };
   const getRepository = vi.fn().mockReturnValue({ createQueryBuilder: () => builder });
   const db = { manager: { getRepository } } as unknown as DataSource;
-  const service = new CitasService(db, {} as EstadoService, { disponibilidadConManager: vi.fn() });
+  const service = new CitasService(db, {} as EstadoService, {
+    disponibilidadConManager: vi.fn(), ensureExpedienteForPaidReservation: vi.fn(),
+  }, { notificar: vi.fn() } as unknown as import('../../seguridad/notificaciones/notificaciones.service.js').NotificacionesService);
   return { service, getRepository };
 }
 

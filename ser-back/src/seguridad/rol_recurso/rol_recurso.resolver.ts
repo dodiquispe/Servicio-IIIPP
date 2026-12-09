@@ -6,6 +6,7 @@ import {
   ObjectType,
   Query,
   Resolver,
+  Context,
 } from '@nestjs/graphql';
 import {
   RolRecursoArgs,
@@ -16,6 +17,7 @@ import { RolRecurso } from './entities/rol_recurso.entity.js';
 import { CreateRolRecursoInput } from './dto/create-rol_recurso.input.js';
 import { UpdateRolRecursoInput } from './dto/update-rol_recurso.input.js';
 import { Roles } from '../auth/graphql-auth.decorator.js';
+import type { AuthenticatedRequest } from '../auth/graphql-auth.guard.js';
 
 @ObjectType()
 class RolRecursosPage {
@@ -35,8 +37,9 @@ export class RolRecursoResolver {
   createRolRecurso(
     @Args('createRolRecursoInput')
     createRolRecursoInput: CreateRolRecursoInput,
+    @Context() context: { req: AuthenticatedRequest },
   ) {
-    return this.rolRecursoService.create(createRolRecursoInput);
+    return this.rolRecursoService.create(createRolRecursoInput, context.req.user!.sub);
   }
 
   @Query(() => RolRecursosPage, { name: 'rolRecursos' })
@@ -60,15 +63,17 @@ export class RolRecursoResolver {
   updateRolRecurso(
     @Args('updateRolRecursoInput')
     updateRolRecursoInput: UpdateRolRecursoInput,
+    @Context() context: { req: AuthenticatedRequest },
   ) {
     return this.rolRecursoService.update(
       updateRolRecursoInput.id,
       updateRolRecursoInput,
+      context.req.user!.sub,
     );
   }
 
   @Mutation(() => RolRecurso)
-  removeRolRecurso(@Args('id', { type: () => String }) id: string) {
-    return this.rolRecursoService.remove(id);
+  removeRolRecurso(@Args('id', { type: () => String }) id: string, @Context() context: { req: AuthenticatedRequest }) {
+    return this.rolRecursoService.remove(id, context.req.user!.sub);
   }
 }

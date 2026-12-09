@@ -21,9 +21,10 @@ import { InstitucionReferencia } from '../institucion-referencia/entities/instit
 import { Disponibilidad } from '../disponibilidad/entities/disponibilidad.entity.js';
 import { Parametro } from '../../public/parametros/entities/parametro.entity.js';
 import { Estado } from '../../seguridad/estado/entities/estado.entity.js';
+import { NotificacionesModule } from '../../seguridad/notificaciones/notificaciones.module.js';
 
 @Module({
-  imports: [EstadoModule,
+  imports: [EstadoModule, NotificacionesModule,
     TypeOrmModule.forFeature(
       [
         Pago, Cita,

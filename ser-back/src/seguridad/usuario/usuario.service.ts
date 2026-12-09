@@ -40,6 +40,7 @@ import { Servicio } from '../../serviciosiiipp/servicio/entities/servicio.entity
 import { SysToken } from './entities/sys-token.entity.js';
 import { LoginActivity } from './entities/login-activity.entity.js';
 import { AccountActivity } from './entities/account-activity.entity.js';
+import { NotificacionesService } from '../notificaciones/notificaciones.service.js';
 import { usernameCandidate } from './account-credentials.js';
 import { Parametro } from '../../public/parametros/entities/parametro.entity.js';
 
@@ -93,6 +94,7 @@ export class UsuarioService extends BaseService<Usuario> {
     private readonly loginActivityRepository: Repository<LoginActivity>,
     @InjectDataSource('services')
     private readonly dataSource: DataSource,
+    private readonly notificaciones: NotificacionesService,
   ) {
     super(usuarioRepository);
   }
@@ -416,6 +418,15 @@ export class UsuarioService extends BaseService<Usuario> {
     });
   }
 
+  /**
+   * Valida credenciales, registra el acceso y avisa al alcanzar el umbral de bloqueo.
+   * @param nombreUsuario Entrada con la cuenta.
+   * @param password Entrada con la credencial.
+   * @param ip Entrada opcional con la IP de la solicitud.
+   * @param device Entrada opcional con la identificación del cliente.
+   * @returns Salida con la sesión autenticada.
+   * @throws Cuenta temporalmente bloqueada; intente en 15 minutos, o Usuario o contraseña incorrectos.
+   */
   async login(
     nombreUsuario: string,
     password: string,
@@ -433,11 +444,14 @@ export class UsuarioService extends BaseService<Usuario> {
     });
     if (!usuario || !(await this.verifyPassword(password, usuario.contrasena))) {
       await this.recordLoginAttempt(nombreUsuario, false, usuario?.id ?? null, ip, device);
-      const failures = (attempt?.count ?? 0) + 1;
+      const latest = this.loginFailures.get(loginKey);
+      const now = Date.now();
+      const failures = (latest?.blockedUntil && latest.blockedUntil <= now ? 0 : latest?.count ?? 0) + 1;
       this.loginFailures.set(loginKey, {
         count: failures,
-        blockedUntil: failures >= 5 ? Date.now() + 15 * 60 * 1000 : 0,
+        blockedUntil: latest && latest.blockedUntil > now ? latest.blockedUntil : failures >= 5 ? now + 15 * 60 * 1000 : 0,
       });
+      if (usuario && failures === 5) await this.notificarBloqueo(usuario.id);
       throw new UnauthorizedException('Usuario o contraseña incorrectos');
     }
     await this.recordLoginAttempt(nombreUsuario, true, usuario.id, ip, device);
@@ -454,17 +468,6 @@ export class UsuarioService extends BaseService<Usuario> {
     const roles = (await Promise.all(
       relacionesUsuario.map((relacion) => relacion.rol),
     )).filter((rol) => rol.id_estado === 1);
-    const idsRoles = roles.map((rol) => rol.id);
-    const recursos = idsRoles.length
-      ? await this.rolRecursoRepository
-          .createQueryBuilder('rolRecurso')
-          .innerJoinAndSelect('rolRecurso.recurso', 'recurso')
-          .where('rolRecurso.id_rol IN (:...idsRoles)', { idsRoles })
-          .andWhere('rolRecurso.id_estado = :active', { active: 1 })
-          .andWhere('recurso.id_estado = :active', { active: 1 })
-          .andWhere('recurso.is_menu = :isMenu', { isMenu: true })
-          .getMany()
-      : [];
 
     const tokenId = randomUUID();
     await this.sysTokenRepository.save(this.sysTokenRepository.create({
@@ -486,20 +489,29 @@ export class UsuarioService extends BaseService<Usuario> {
     return {
       usuario,
       roles,
-      recursos: await Promise.all(
-        recursos.map(async (relacion) => {
-          const recurso = await relacion.recurso;
-          return {
-            id: recurso.id,
-            id_recurso_padre: recurso.id_recurso_padre ?? null,
-            title: recurso.title,
-            icon: recurso.icon,
-            path: recurso.path ?? null,
-          };
-        }),
-      ),
+      recursos: await this.obtenerMiMenu(usuario.id),
       accessToken,
     };
+  }
+
+  /**
+   * Devuelve los recursos de menú vigentes del usuario autenticado.
+   * @param actorId Entrada con el identificador de la cuenta.
+   * @returns Salida con los recursos visibles sin duplicados.
+   */
+  async obtenerMiMenu(actorId: string): Promise<MenuResource[]> {
+    return this.rolRecursoRepository.createQueryBuilder('rr')
+      .innerJoin('rr.rol', 'r', 'r.id_estado = 1')
+      .innerJoin(UsuarioRol, 'ur', 'ur.id_rol = r.id AND ur.id_estado = 1 AND ur.id_usuario = :actorId', { actorId })
+      .innerJoin('rr.recurso', 'recurso', 'recurso.id_estado = 1 AND recurso.is_menu = true AND recurso._deleted_at IS NULL')
+      .where('rr.id_estado = 1 AND rr._deleted_at IS NULL')
+      .distinct(true)
+      .select('recurso.id', 'id')
+      .addSelect('recurso.id_recurso_padre', 'id_recurso_padre')
+      .addSelect('recurso.title', 'title')
+      .addSelect('recurso.icon', 'icon')
+      .addSelect('recurso.path', 'path')
+      .getRawMany<MenuResource>();
   }
 
   async findAll(
@@ -1088,6 +1100,26 @@ export class UsuarioService extends BaseService<Usuario> {
       await this.recordAccountActivity(manager, id, actorId, 'BAJA_CUENTA');
       return usuario;
     });
+  }
+
+  /**
+   * Avisa al Administrador cuando una cuenta conocida alcanza el umbral de bloqueo.
+   * @param userId Entrada con el identificador de la cuenta.
+   * @returns Salida al registrar el aviso o si no está disponible la bandeja.
+   */
+  private async notificarBloqueo(userId: string): Promise<void> {
+    try {
+      const destinatarios = await this.notificaciones.obtenerUsuariosPorRol('administrador');
+      const fecha = new Intl.DateTimeFormat('es-BO', {
+        dateStyle: 'short', timeStyle: 'short', timeZone: 'America/La_Paz',
+      }).format(new Date());
+      await this.notificaciones.notificar('cuenta_bloqueada', destinatarios, {
+        claveOrigen: `${userId}:${Math.floor(Date.now() / (15 * 60_000))}`,
+        titulo: 'Cuenta bloqueada', mensaje: fecha, enlace: '/administracion/usuarios',
+      });
+    } catch {
+      // Mantiene la misma respuesta de autenticación si el almacén de avisos falla.
+    }
   }
 
   private async recordLoginAttempt(

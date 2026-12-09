@@ -79,13 +79,23 @@
             maxlength="300"
             required
           />
-          <v-text-field
-            v-model="fechaNueva"
-            label="Nueva fecha"
-            type="date"
-            :min="fechaMinima"
-            required
-          />
+          <p class="text-body-2">{{ errorPeriodo || avisoPeriodo }}</p>
+          <v-date-picker
+            v-if="minDate"
+            :model-value="fechaNueva ? parseLocalDate(fechaNueva) : null"
+            v-model:month="pickerMonth"
+            v-model:year="pickerYear"
+            :min="minDate"
+            :allowed-dates="allowCalendarDay"
+            title="Nueva fecha"
+            @update:model-value="selectCalendarDay"
+          >
+            <template #day="{ item, props }">
+              <v-btn v-bind="props" :title="blockedCalendar[item.isoDate]">
+                {{ item.localized }}
+              </v-btn>
+            </template>
+          </v-date-picker>
           <div v-if="fechaNueva" class="mt-3">
             <div class="text-subtitle-2 mb-2">Horarios disponibles</div>
             <v-progress-linear v-if="cargandoHorarios" indeterminate color="primary" />
@@ -184,7 +194,11 @@ const errorDialogo = ref("");
 const motivo = ref("");
 const fechaNueva = ref("");
 const horaNueva = ref("");
-const fechaMinima = localDate(new Date());
+const { minDate, errorPeriodo, permiteFecha, avisoPeriodo } = usePeriodoAtencion(localDate(new Date()));
+const pickerMonth = ref<number>();
+const pickerYear = ref<number>();
+const blockedCalendar = ref<Record<string, string>>({});
+const calendarReady = ref(false);
 const headers = [
   { title: "Paciente", key: "paciente", crearColumna: true },
   { title: "Servicio", key: "servicio.servicio" },
@@ -194,31 +208,104 @@ const headers = [
   { title: "Acciones", key: "acciones", sortable: false },
 ];
 
-watch(fechaNueva, async (date) => {
+watch([dialogo, minDate, pickerMonth, pickerYear], async ([isOpen, first, month, year], _previous, onCleanup) => {
+  calendarReady.value = false;
+  blockedCalendar.value = {};
+  if (!isOpen || !first || !seleccionada.value) return;
+  const baseDate = parseLocalDate(first);
+  const targetMonth = month ?? baseDate.getMonth();
+  const targetYear = year ?? baseDate.getFullYear();
+  let revoked = false;
+  onCleanup(() => { revoked = true; });
+  try {
+    const result = await $service.graphql<{ fechasBloqueadasReserva: Array<{ fecha: string; tipo: string }> }>({
+      query: `query ($id: String!, $desde: String!, $hasta: String!) {
+        fechasBloqueadasReserva(id_servicio: $id, desde: $desde, hasta: $hasta, solo_bloqueos: true) { fecha tipo }
+      }`,
+      variables: {
+        id: seleccionada.value.id_servicio,
+        desde: localDate(new Date(targetYear, targetMonth, 1)),
+        hasta: localDate(new Date(targetYear, targetMonth + 1, 0)),
+      },
+    });
+    if (!revoked) {
+      blockedCalendar.value = Object.fromEntries(result.fechasBloqueadasReserva.map((item) => [item.fecha, item.tipo]));
+      calendarReady.value = true;
+    }
+  } catch {
+    if (!revoked) errorDialogo.value = "No se pudieron consultar los feriados del mes.";
+  }
+});
+
+/**
+ * Aplica el periodo anual y los bloqueos del calendario al día.
+ * @param value Entrada con el día que consulta Vuetify.
+ * @returns Salida verdadera si el día está habilitado.
+ */
+function allowCalendarDay(value: unknown): boolean {
+  if (!(value instanceof Date)) return false;
+  const date = localDate(value);
+  return permiteFecha(date) && !blockedCalendar.value[date];
+}
+
+/**
+ * Actualiza la selección después de cargar los bloqueos del mes.
+ * @param value Entrada con el valor emitido por Vuetify.
+ * @returns Salida sin valor.
+ */
+function selectCalendarDay(value: unknown): void {
+  if (calendarReady.value && value instanceof Date && allowCalendarDay(value)) {
+    fechaNueva.value = localDate(value);
+  }
+}
+
+watch(fechaNueva, async (date, _previous, onCleanup) => {
   horaNueva.value = "";
   horarios.value = [];
   errorDialogo.value = "";
+  cargandoHorarios.value = false;
   if (!date || !seleccionada.value) return;
+  if (!permiteFecha(date)) {
+    errorDialogo.value = errorPeriodo.value || avisoPeriodo;
+    return;
+  }
+  const booking = seleccionada.value;
+  let revoked = false;
+  onCleanup(() => { revoked = true; });
   cargandoHorarios.value = true;
   try {
+    const blocks = await $service.graphql<{ fechasBloqueadasReserva: Array<{ fecha: string; tipo: string }> }>({
+      query: `query ($id: String!, $fecha: String!) {
+        fechasBloqueadasReserva(id_servicio: $id, desde: $fecha, hasta: $fecha, solo_bloqueos: true) { fecha tipo }
+      }`,
+      variables: { id: booking.id_servicio, fecha: date },
+    });
+    if (revoked) return;
+    const block = blocks.fechasBloqueadasReserva.find((entry) => entry.fecha === date);
+    if (block) {
+      errorDialogo.value = block.tipo;
+      return;
+    }
     const result = await $service.graphql<{ horariosDisponibles: Slot[] }>({
       query: $querys.publicas.horariosDisponibles,
       variables: {
-        id: seleccionada.value.id_servicio,
+        id: booking.id_servicio,
         fecha: date,
-        id_persona: seleccionada.value.expediente.id_persona,
+        id_persona: booking.expediente.id_persona,
       },
     });
+    if (revoked) return;
     horarios.value = result.horariosDisponibles.filter(
-      (slot) => slot.id_profesional === seleccionada.value?.id_profesional,
+      (slot) => slot.id_profesional === booking.id_profesional,
     ).filter(slot => withinMinimumLead(date, slot.hora_inicio));
   } catch (requestError) {
+    if (revoked) return;
     errorDialogo.value =
       requestError instanceof Error
         ? requestError.message
         : "No se pudo consultar la disponibilidad.";
   } finally {
-    cargandoHorarios.value = false;
+    if (!revoked) cargandoHorarios.value = false;
   }
 });
 
@@ -264,6 +351,8 @@ async function seleccionar(booking: Booking) {
   seleccionada.value = booking;
   motivo.value = "";
   fechaNueva.value = "";
+  pickerMonth.value = minDate.value ? parseLocalDate(minDate.value).getMonth() : undefined;
+  pickerYear.value = minDate.value ? parseLocalDate(minDate.value).getFullYear() : undefined;
   horaNueva.value = "";
   errorDialogo.value = "";
   dialogo.value = true;
@@ -336,10 +425,18 @@ function etiquetaEstado(value: string) {
   return labels[value] ?? value;
 }
 function formatoFecha(date: string) {
-  const [year = 1970, month = 1, day = 1] = date.split("-").map(Number);
   return new Intl.DateTimeFormat("es", { dateStyle: "medium" }).format(
-    new Date(year, month - 1, day),
+    parseLocalDate(date),
   );
+}
+/**
+ * Convierte un día calendario ISO al formato que admite el selector.
+ * @param date Entrada con el día ISO.
+ * @returns Salida con la fecha local.
+ */
+function parseLocalDate(date: string): Date {
+  const [year = 1970, month = 1, day = 1] = date.split("-").map(Number);
+  return new Date(year, month - 1, day);
 }
 function localDate(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;

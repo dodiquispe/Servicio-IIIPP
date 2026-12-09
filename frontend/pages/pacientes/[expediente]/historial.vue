@@ -1,3 +1,6 @@
+<!-- Historial de expediente para personal autorizado. Sin props ni eventos externos.
+     Consulta expediente, sesiones y catálogos, usa createSesion y cerrarExpediente,
+     y muestra los errores en la vista o el formulario correspondiente. -->
 <template>
   <v-container class="history-page" fluid>
     <div class="d-flex flex-wrap align-center justify-space-between ga-3 mb-5">
@@ -90,14 +93,11 @@
     >
       <template #content>
         <v-text-field v-model="sessionForm.fecha_sesion" type="date" label="Fecha de la sesión" :rules="[requiredRule('Seleccione la fecha de la sesión')]" required />
-        <v-select
+        <ParametroSelect
           v-model="sessionForm.id_tipo_atencion"
-          :items="attentionTypes"
-          item-title="valor"
+          tipo="tipo_atencion"
           item-value="id"
           label="Tipo de atención"
-          :loading="loadingTypes"
-          :rules="[requiredRule('Seleccione el tipo de atención')]"
           required
         />
         <v-textarea
@@ -118,13 +118,14 @@
         <v-card-title>Cerrar expediente</v-card-title>
         <v-card-text>
           <v-select v-model="closeForm.id_estado_caso" :items="closingStates" :item-props="stateOptionProps" item-title="descripcion" item-value="id" label="Estado actual del caso" :rules="[requiredRule('Seleccione el estado del caso')]" />
+          <ServicioSelect v-if="esDerivacion" v-model="closeForm.id_servicio_destino" label="Servicio de destino" solo-con-responsable required />
           <v-textarea v-model="closeForm.conclusion_diagnostico" label="Conclusión o diagnóstico" maxlength="10000" rows="3" />
           <v-textarea v-model="closeForm.derivaciones" label="Derivaciones (opcional)" maxlength="10000" rows="3" />
           <v-alert v-if="closeError" type="error" variant="tonal">{{ closeError }}</v-alert>
         </v-card-text>
         <v-card-actions class="justify-end">
           <v-btn variant="text" :disabled="savingClose" @click="closeDialog = false">Cancelar</v-btn>
-          <v-btn color="warning" :loading="savingClose" :disabled="!closeForm.id_estado_caso || !closeForm.conclusion_diagnostico.trim()" @click="closeCase">Cerrar caso</v-btn>
+          <v-btn color="warning" :loading="savingClose" :disabled="!closeForm.id_estado_caso || !closeForm.conclusion_diagnostico.trim() || (esDerivacion && !destinoValido)" @click="closeCase">{{ esDerivacion ? "Derivar caso" : "Cerrar caso" }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -134,6 +135,8 @@
 <script setup lang="ts">
 import { $querys } from "~/utils/querys.graphql";
 import { sessionHasRole, useUserSession } from "~/utils/session";
+import ParametroSelect from "~/components/common/Fields/ParametroSelect.vue";
+import ServicioSelect from "~/components/common/Fields/ServicioSelect.vue";
 
 interface PersonInfo { nombres: string; primer_apellido: string | null; segundo_apellido: string | null; nro_documento: string | null; movil: string | null; correo_personal: string | null; }
 interface StaffInfo { id: string; persona: Pick<PersonInfo, "nombres" | "primer_apellido" | "segundo_apellido">; }
@@ -150,7 +153,6 @@ interface SessionInfo {
   nombre_registrado_por: string | null;
   registrado_por?: { persona: Pick<PersonInfo, "nombres" | "primer_apellido" | "segundo_apellido"> };
 }
-interface CatalogOption { id: number; valor: string; id_estado: number; }
 interface CaseState { id: number; descripcion: string; tipo: string | null; id_estado: number; }
 
 const route = useRoute();
@@ -158,17 +160,17 @@ const { $service } = useNuxtApp();
 const session = useUserSession();
 const expediente = ref<CaseInfo | null>(null);
 const sessions = ref<SessionInfo[]>([]);
-const attentionTypes = ref<CatalogOption[]>([]);
 const closingStates = ref<CaseState[]>([]);
 const loading = ref(false);
-const loadingTypes = ref(false);
 const error = ref("");
 const sessionDialog = ref(false);
 const sessionForm = reactive({ fecha_sesion: new Date().toISOString().slice(0, 10), id_tipo_atencion: null as number | null, accion_realizada: "", observaciones: "" });
 const closeDialog = ref(false);
 const closeError = ref("");
 const savingClose = ref(false);
-const closeForm = reactive({ id_estado_caso: null as number | null, conclusion_diagnostico: "", derivaciones: "" });
+const closeForm = reactive({ id_estado_caso: null as number | null, conclusion_diagnostico: "", derivaciones: "", id_servicio_destino: null as string | null });
+const esDerivacion = computed(() => closingStates.value.some((item) => item.id === closeForm.id_estado_caso && item.descripcion === "Derivado"));
+const destinoValido = computed(() => Boolean(closeForm.id_servicio_destino && closeForm.id_servicio_destino !== expediente.value?.id_servicio));
 const caseId = computed(() => Array.isArray(route.params.expediente) ? route.params.expediente[0] || "" : route.params.expediente || "");
 const patientName = computed(() => expediente.value ? [expediente.value.persona.nombres, expediente.value.persona.primer_apellido, expediente.value.persona.segundo_apellido].filter(Boolean).join(" ") : "");
 const canClose = computed(() => sessionHasRole(session.roles.value, "responsable") && isActiveCase(expediente.value));
@@ -179,7 +181,7 @@ const canRegister = computed(() => {
   return active && (practitionerOwnsCase || responsibleOwnsService);
 });
 
-onMounted(() => { void loadCase(); void loadAttentionTypes(); void loadClosingStates(); });
+onMounted(() => { void loadCase(); void loadClosingStates(); });
 
 async function loadCase(): Promise<void> {
   if (!caseId.value) { error.value = "No se indicó un expediente."; return; }
@@ -209,15 +211,6 @@ async function loadSessions(): Promise<void> {
   if (!caseId.value) return;
   const result = await $service.graphql<{ sesiones: SessionInfo[] }>({ query: $querys.staff.sesionesExpediente, variables: { id: caseId.value } });
   sessions.value = result.sesiones.toSorted((a, b) => a.numero_correlativo - b.numero_correlativo);
-}
-
-async function loadAttentionTypes(): Promise<void> {
-  loadingTypes.value = true;
-  try {
-    const result = await $service.graphql<{ parametrosByTipo: CatalogOption[] }>({ query: $querys.staff.parametrosPorTipo, variables: { tipo: "tipo_atencion" } });
-    attentionTypes.value = result.parametrosByTipo.filter((item) => [1, 2].includes(item.id_estado));
-  } catch (cause) { error.value = cause instanceof Error ? cause.message : "No se pudo cargar el catálogo de atención."; }
-  finally { loadingTypes.value = false; }
 }
 
 async function loadClosingStates(): Promise<void> {
@@ -250,13 +243,17 @@ async function saveSession(): Promise<void> {
   Object.assign(sessionForm, { fecha_sesion: new Date().toISOString().slice(0, 10), id_tipo_atencion: null, accion_realizada: "", observaciones: "" });
 }
 
+/**
+ * Envía el cierre del caso y el destino requerido al derivar.
+ * @returns Salida actualizada en pantalla o error junto al formulario.
+ */
 async function closeCase(): Promise<void> {
-  if (!expediente.value || !closeForm.id_estado_caso || !closeForm.conclusion_diagnostico.trim()) return;
+  if (!expediente.value || !closeForm.id_estado_caso || !closeForm.conclusion_diagnostico.trim() || (esDerivacion.value && !destinoValido.value)) return;
   savingClose.value = true; closeError.value = "";
   try {
     const result = await $service.graphql<{ cerrarExpediente: Pick<CaseInfo, "estado_caso" | "id_estado_caso" | "estado_actual" | "conclusion_diagnostico" | "derivaciones" | "fecha_cierre"> }>({
       query: $querys.staff.cerrarExpediente,
-      variables: { input: { id: expediente.value.id, id_estado_caso: closeForm.id_estado_caso, conclusion_diagnostico: closeForm.conclusion_diagnostico.trim(), derivaciones: closeForm.derivaciones.trim() || null } },
+      variables: { input: { id: expediente.value.id, id_estado_caso: closeForm.id_estado_caso, conclusion_diagnostico: closeForm.conclusion_diagnostico.trim(), derivaciones: closeForm.derivaciones.trim() || null, id_servicio_destino: esDerivacion.value ? closeForm.id_servicio_destino : null } },
     });
     Object.assign(expediente.value, result.cerrarExpediente);
     closeDialog.value = false;

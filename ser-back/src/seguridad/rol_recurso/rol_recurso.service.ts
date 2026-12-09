@@ -18,6 +18,7 @@ import {
   RolRecursoOrderArgs,
 } from './args/rol_recursos.args.js';
 import { BaseService } from '../../utils/BaseService.js';
+import { AccountActivity } from '../usuario/entities/account-activity.entity.js';
 
 const sortableColumns = new Set([
   'id',
@@ -37,25 +38,15 @@ export class RolRecursoService extends BaseService<RolRecurso> {
     super(rolRecursoRepository);
   }
 
-  async create(input: CreateRolRecursoInput): Promise<RolRecurso> {
-    const existing = await this.rolRecursoRepository.findOneBy({
-      id_rol: input.id_rol,
-      id_recurso: input.id_recurso,
-      id_estado: Not(3),
-    });
-    if (existing) {
-      throw new BadRequestException(
-        'El recurso ya está relacionado con ese rol. Edite la relación existente para reactivarla.',
-      );
-    }
-
-    const rolRecurso = this.rolRecursoRepository.create({
-      ...input,
-      id: uuid(),
-      id_estado: input.id_estado ?? 1,
-      _created_at: new Date(),
-    });
-    return await this.rolRecursoRepository.save(rolRecurso);
+  /**
+   * Asigna un recurso o reactiva el par conservado en el historial.
+   * @param input Entrada con el rol, recurso y estado.
+   * @param actorId Entrada con el Administrador autenticado.
+   * @returns Salida con la asignación persistida.
+   * @throws El recurso ya está relacionado con ese rol.
+   */
+  async create(input: CreateRolRecursoInput, actorId?: string): Promise<RolRecurso> {
+    return this.guardarRelacion(input, actorId);
   }
 
   async findAll(
@@ -135,25 +126,75 @@ export class RolRecursoService extends BaseService<RolRecurso> {
     return rolRecurso;
   }
 
-  async update(id: string, input: UpdateRolRecursoInput): Promise<RolRecurso> {
-    const rolRecurso = await this.findOne(id);
-    const actualizado = this.rolRecursoRepository.merge(rolRecurso, {
-      ...input,
-      _updated_at: new Date(),
-    });
-    return await this.rolRecursoRepository.save(actualizado);
+  /**
+   * Actualiza una relación y verifica la combinación de rol y recurso.
+   * @param id Entrada con la relación actual.
+   * @param input Entrada con los nuevos datos.
+   * @param actorId Entrada con el Administrador autenticado.
+   * @returns Salida con la relación actualizada.
+   * @throws No se encontró la relación o el recurso ya está relacionado con el rol.
+   */
+  async update(id: string, input: UpdateRolRecursoInput, actorId?: string): Promise<RolRecurso> {
+    return this.guardarRelacion(input, actorId, id);
   }
 
-  async remove(id: string): Promise<RolRecurso> {
-    if (!isUUID(id)) {
-      throw new BadRequestException(
-        'El ID de la relación rol-recurso debe ser un UUID válido',
-      );
-    }
-    return this.removePermanently(
-      { id },
-      `No se encontró la relación rol-recurso con ID ${id}`,
-    );
+  /**
+   * Da de baja lógica una relación y conserva la auditoría.
+   * @param id Entrada con el identificador.
+   * @param actorId Entrada con el Administrador autenticado.
+   * @returns Salida con la relación eliminada lógicamente.
+   * @throws No se encontró la relación rol-recurso.
+   */
+  async remove(id: string, actorId?: string): Promise<RolRecurso> {
+    return this.guardarRelacion({ id_estado: 3 }, actorId, id);
+  }
+
+  /**
+   * Serializa los cambios de permisos y audita cada escritura.
+   * @param input Entrada con los campos a modificar.
+   * @param actorId Entrada con el actor del token.
+   * @param id Entrada opcional con la relación existente.
+   * @returns Salida con la relación persistida.
+   * @throws id inválido, relación no encontrada, par duplicado o campos del permiso inválidos.
+   */
+  private async guardarRelacion(input: Partial<CreateRolRecursoInput>, actorId?: string, id?: string): Promise<RolRecurso> {
+    if (id && !isUUID(id)) throw new BadRequestException('El ID de la relación rol-recurso debe ser un UUID válido');
+    return this.rolRecursoRepository.manager.transaction(async (manager) => {
+      await manager.query("SELECT pg_advisory_xact_lock(hashtext('iiipp-rol-recurso'))");
+      const repository = manager.getRepository(RolRecurso);
+      const current = id ? await repository.findOneBy({ id, id_estado: Not(3) }) : null;
+      if (id && !current) throw new NotFoundException(`No se encontró la relación rol-recurso con ID ${id}`);
+      const roleId = input.id_rol ?? current?.id_rol;
+      const resourceId = input.id_recurso ?? current?.id_recurso;
+      if (!roleId) throw new BadRequestException('id_rol es obligatorio');
+      if (!resourceId) throw new BadRequestException('id_recurso es obligatorio');
+      const pair = { id_rol: roleId, id_recurso: resourceId };
+      const matching = await repository.find({ where: pair, order: { id_estado: 'ASC', _created_at: 'DESC' } });
+      const previous = matching.find((item) => item.id !== current?.id);
+      if (previous && (current || previous.id_estado !== 3)) {
+        throw new BadRequestException('El recurso ya está relacionado con ese rol. Edite la relación existente para reactivarla.');
+      }
+      const relation = current ?? previous;
+      const previousState = relation ? { id_rol: relation.id_rol, id_recurso: relation.id_recurso, id_estado: relation.id_estado } : null;
+      const state = input.id_estado ?? current?.id_estado ?? 1;
+      if (![1, 2, 3].includes(state)) throw new BadRequestException('id_estado debe ser Activo, Inactivo o Eliminado');
+      const now = new Date();
+      const updated = repository.create({
+        ...relation, ...pair, id: relation?.id ?? uuid(), id_estado: state,
+        _created_at: relation?._created_at ?? now, _user_created: relation?._user_created ?? actorId,
+        _updated_at: now, _user_updated: actorId,
+        _deleted_at: state === 3 ? now : null,
+      });
+      Object.assign(updated, { _user_deleted: state === 3 ? actorId : null });
+      const row = await repository.save(updated);
+      if (actorId) {
+        await manager.getRepository(AccountActivity).save({
+          id: uuid(), id_usuario: actorId, id_actor: actorId, accion: 'CAMBIAR_ROL_RECURSO',
+          datos: { id: row.id, anterior: previousState, nuevo: { ...pair, id_estado: state } }, fecha: now,
+        });
+      }
+      return row;
+    });
   }
 
   async findOneByRol(id_rol: string): Promise<RolRecurso[]> {

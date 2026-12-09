@@ -7,6 +7,7 @@ import { AppModule } from '../src/app.module.js';
 import { AtencionService } from '../src/serviciosiiipp/atencion/atencion.service.js';
 import { CitasService } from '../src/serviciosiiipp/atencion/citas.service.js';
 import { EstadoService } from '../src/seguridad/estado/estado.service.js';
+import { NotificacionesService } from '../src/seguridad/notificaciones/notificaciones.service.js';
 import { EstadoReserva, ResultadoReagendamiento } from '../src/serviciosiiipp/atencion/atencion.enums.js';
 import { Cita } from '../src/serviciosiiipp/atencion/entities/cita.entity.js';
 import { Reserva } from '../src/serviciosiiipp/atencion/entities/reserva.entity.js';
@@ -50,12 +51,20 @@ describe('Admisión, pagos y citas en PostgreSQL', () => {
         }
       }
       Object.assign(atencion, replacements);
-      const citas = new CitasService(scopedDb, app.get(EstadoService), atencion);
+      const citas = new CitasService(scopedDb, app.get(EstadoService), atencion, new NotificacionesService(scopedDb));
       Object.assign(atencion, { citasService: citas });
 
       const users = await manager.getRepository(Usuario).find({ where: { id_estado: 1 }, take: 2 });
       expect(users.length).toBe(2);
       const responsable = users[0]!, practicante = users[1]!;
+      const secretaria = randomUUID();
+      await manager.query(
+        "INSERT INTO seguridad.usuario(id,nombre_usuario,id_persona,contrasena,id_estado) VALUES ($1,$1,$2,'fixture',1)",
+        [secretaria, responsable.id_persona],
+      );
+      await manager.query(`INSERT INTO seguridad.usuario_rol(id,id_usuario,id_rol,id_estado)
+        SELECT $1,$2,id,1 FROM seguridad.rol WHERE lower(descripcion) = 'secretaria' AND id_estado = 1`,
+      [randomUUID(), secretaria]);
       const patient = await responsable.persona;
       const roles = await manager.getRepository(Rol).findBy({ id_estado: 1 });
       const responsibleRole = roles.find(r => /responsable/i.test(r.descripcion))!;
@@ -111,6 +120,14 @@ describe('Admisión, pagos y citas en PostgreSQL', () => {
       expect((await atencion.disponibilidad(service.id, fecha)).some(s => s.hora_inicio === first.hora_inicio)).toBe(false);
       await expect(citas.asignarPracticante(cita.id, practicante.id, 'otro', ['responsable'])).rejects.toThrow();
       await citas.asignarPracticante(cita.id, practicante.id, responsable.id, ['responsable']);
+      const avisos = await manager.query(
+        'SELECT evento, id_usuario FROM seguridad.notificacion WHERE clave_origen IN ($1, $2) ORDER BY evento',
+        [cita.id, cita.id_expediente],
+      );
+      expect(avisos).toEqual([
+        { evento: 'caso_asignado', id_usuario: practicante.id },
+        { evento: 'cita_agendada', id_usuario: responsable.id },
+      ]);
       expect(await atencion.findAgendaWeek(fecha, fecha, practicante.id, ['practicante'])).toEqual(expect.arrayContaining([expect.objectContaining({ id: `reserva:${created.reserva.id}`, id_profesional: practicante.id, id_responsable: responsable.id, estado: 'AGENDADA' })]));
       const assigned = await manager.getRepository(Cita).findOneByOrFail({ id: cita.id });
       const expediente = await manager.getRepository(Expediente).findOneByOrFail({ id: cita.id_expediente });
@@ -133,6 +150,10 @@ describe('Admisión, pagos y citas en PostgreSQL', () => {
       await manager.update(Cita, cita.id, { id_estado: agendada });
       await manager.update(Reserva, created.reserva.id, { estado_reserva: EstadoReserva.PAGADA });
       const missed = await citas.marcarAsistencia(cita.id, false, responsable.id, ['responsable']);
+      expect(await manager.query(
+        "SELECT id_usuario FROM seguridad.notificacion WHERE evento = 'no_asistio' AND clave_origen LIKE $1",
+        [`${cita.id}:%`],
+      )).toContainEqual({ id_usuario: secretaria });
       expect(missed.estado.codigo).toBe('NO_ASISTIO');
       expect((await manager.getRepository(Reserva).findOneByOrFail({ id: created.reserva.id })).estado_reserva).toBe(EstadoReserva.NO_ASISTIO);
       const authorizedRebooking = await atencion.createReagendamiento({
@@ -168,6 +189,29 @@ describe('Admisión, pagos y citas en PostgreSQL', () => {
       await expect(atencion.createReserva({ id_expediente: expediente.id, id_servicio: service.id, id_profesional: responsable.id, fecha, hora_inicio: first.hora_inicio })).rejects.toThrow('disponible');
       const [audit] = await manager.query("SELECT COUNT(*)::int AS total FROM seguridad.account_activity WHERE datos->>'id_cita' = $1", [cita.id]);
       expect(audit.total).toBeGreaterThanOrEqual(4);
+
+      const destino = await manager.getRepository(Servicio).save({
+        id: randomUUID(), servicio: `Destino E9 ${randomUUID()}`, descripcion: 'Fixture de derivación',
+        capacidad_simultanea: 1, duracion_sesion_min: 60, id_estado: 1,
+      });
+      await manager.getRepository(ServicioPersonal).save({
+        id: randomUUID(), id_servicio: destino.id, id_usuario: practicante.id, id_rol: responsibleRole.id,
+        fecha_inicio: date.hoy, fecha_fin: null, id_estado: 1,
+      });
+      const [derivado] = await manager.query(
+        "SELECT id FROM seguridad.estado WHERE lower(descripcion) = 'derivado' AND lower(tipo) IN ('seguimiento','estado_caso') AND id_estado = 1 ORDER BY id",
+      );
+      await atencion.closeExpediente({
+        id: expediente.id, cerrado_por: responsable.id, id_estado_caso: derivado.id,
+        conclusion_diagnostico: 'Texto clínico de prueba', id_servicio_destino: destino.id,
+      });
+      const [avisoDerivacion] = await manager.query(
+        "SELECT id_usuario, mensaje FROM seguridad.notificacion WHERE evento = 'caso_derivado' AND clave_origen = $1",
+        [expediente.id],
+      );
+      expect(avisoDerivacion.id_usuario).toBe(practicante.id);
+      expect(avisoDerivacion.mensaje).toContain(destino.servicio);
+      expect(avisoDerivacion.mensaje).not.toContain('Texto clínico de prueba');
     } finally {
       await runner.rollbackTransaction();
       await runner.release();

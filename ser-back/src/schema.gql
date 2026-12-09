@@ -190,6 +190,23 @@ type UsuariosPage {
   count: Int!
 }
 
+type Notificacion {
+  id: String!
+  evento: String!
+  titulo: String!
+  mensaje: String!
+  enlace: String!
+  fecha: DateTime!
+  leidaEn: DateTime
+}
+
+type PaginaNotificaciones {
+  items: [Notificacion!]!
+  total: Int!
+  noLeidas: Int!
+  pacientesNuevos: Int!
+}
+
 type RolesPage {
   rows: [Rol!]!
   count: Int!
@@ -531,6 +548,9 @@ type Query {
   cuentasInactivasAdministracion(limit: Int! = 10, pagina: Int! = 1, search: UsuarioArgs): UsuariosPage!
   personaParaAcceso(nro_documento: String!): UsuarioAccessLookupOutput
   usuario(id: String!): Usuario!
+  miMenu: [MenuResourceOutput!]!
+  misNotificaciones(pagina: Int! = 1, limite: Int! = 20): PaginaNotificaciones!
+  contarNoLeidas: Int!
   roles(limit: Int! = 10, pagina: Int! = 1, search: RolArgs, order: RolOrderArgs): RolesPage!
   rol(id: String!): Rol!
   estados(limit: Int!, pagina: Int!, search: EstadoSearchInput, order: EstadoOrderInput): EstadosPage!
@@ -568,7 +588,7 @@ type Query {
   reservas(desde: String, hasta: String, id_profesional: String): [Reserva!]!
   horariosDisponibles(id_servicio: String!, fecha: String!, id_persona: String): [HorarioDisponible!]!
   avisoCierreAgenda(fecha: String!): String
-  fechasBloqueadasReserva(id_servicio: String!, desde: String!, hasta: String!, id_persona: String): [PublicBlockedDate!]!
+  fechasBloqueadasReserva(id_servicio: String!, desde: String!, hasta: String!, id_persona: String, solo_bloqueos: Boolean! = false): [PublicBlockedDate!]!
   reagendamientos(id_reserva: String!): [Reagendamiento!]!
   sesiones(id_expediente: String!): [Sesion!]!
   bloquesAgenda(desde: String!, hasta: String!): [BloqueAgenda!]!
@@ -761,6 +781,8 @@ type Mutation {
   reactivarCuentaInactiva(input: ReactivateInactiveAccountInput!): Usuario!
   reactivarCuentaDadaDeBaja(input: ReactivateInactiveAccountInput!): Usuario!
   resetUsuarioContrasena(id: String!, nro_documento: String): Boolean!
+  marcarLeida(id: String!): Boolean!
+  marcarTodasLeidas: Int!
   createRol(createRolInput: CreateRolInput!): Rol!
   updateRol(updateRolInput: UpdateRolInput!): Rol!
   removeRol(id: String!): Rol!
@@ -1137,6 +1159,7 @@ input CerrarExpedienteInput {
   id_estado_caso: Int!
   conclusion_diagnostico: String!
   derivaciones: String
+  id_servicio_destino: String
 }
 
 input ReasignarExpedienteInput {

@@ -53,6 +53,8 @@ import { Disponibilidad } from '../disponibilidad/entities/disponibilidad.entity
 import { Parametro } from '../../public/parametros/entities/parametro.entity.js';
 import { Estado } from '../../seguridad/estado/entities/estado.entity.js';
 import { boliviaHoliday } from './bolivia-holidays.js';
+import { NotificacionesService } from '../../seguridad/notificaciones/notificaciones.service.js';
+import { estaEnPeriodoAtencion, exigirPeriodoAtencion, MENSAJE_FUERA_PERIODO, obtenerPeriodoAtencion } from './periodo-atencion.js';
 
 const estadosQueOcupanCupo = [
   EstadoReserva.RESERVADA,
@@ -144,6 +146,7 @@ export class AtencionService {
     private readonly estadoRepository: Repository<Estado>,
     @InjectDataSource('services')
     private readonly dataSource: DataSource,
+    private readonly notificaciones: NotificacionesService,
   ) {}
 
   async findExpedientes(
@@ -669,7 +672,12 @@ export class AtencionService {
     });
   }
 
-  /** Cierra el expediente con un estado del catálogo y serializa el cierre con el registro de sesiones. */
+  /**
+   * Cierra el expediente y registra el caso de destino cuando corresponde una derivación.
+   * @param input Entrada con el cierre, el responsable autenticado y el destino opcional.
+   * @returns Salida con el expediente de origen cerrado.
+   * @throws El expediente está cerrado, el actor no es responsable vigente o id_servicio_destino es inválido.
+   */
   async closeExpediente(
     input: CerrarExpedienteInput & { cerrado_por: string },
   ): Promise<Expediente> {
@@ -685,6 +693,12 @@ export class AtencionService {
       .getOne();
     if (!estadoCierre || !['Cerrado por alta', 'Derivado', 'Abandono'].includes(estadoCierre.descripcion)) {
       throw new BadRequestException('Seleccione un estado de cierre válido del catálogo');
+    }
+    if (estadoCierre.descripcion === 'Derivado' && (!input.id_servicio_destino || input.id_servicio_destino === expediente.id_servicio)) {
+      throw new BadRequestException('id_servicio_destino debe identificar otro servicio');
+    }
+    if (estadoCierre.descripcion !== 'Derivado' && input.id_servicio_destino) {
+      throw new BadRequestException('id_servicio_destino solo se admite al derivar un expediente');
     }
     const responsibleAssignment = await this.asignacionRepository
       .createQueryBuilder('assignment')
@@ -738,6 +752,9 @@ export class AtencionService {
         cerrado_por: expediente.cerrado_por,
       });
       if (!result.affected) throw new BadRequestException('El expediente ya no está activo');
+      if (input.id_servicio_destino) {
+        await this.derivarExpedienteCerrado(manager, expediente, input.id_servicio_destino, input.cerrado_por);
+      }
       await manager.getRepository(AccountActivity).save({
         id: randomUUID(), id_usuario: input.cerrado_por, id_actor: input.cerrado_por,
         accion: 'CERRAR_EXPEDIENTE',
@@ -745,6 +762,44 @@ export class AtencionService {
         fecha: new Date(),
       });
       return expediente;
+    });
+  }
+
+  /**
+   * Vincula la derivación a un caso activo del destino y avisa a su responsable y a Coordinación.
+   * @param manager Entrada con la transacción de cierre.
+   * @param origen Entrada con el expediente de origen.
+   * @param idServicio Entrada con el servicio destino.
+   * @param actorId Entrada con el responsable autenticado que deriva.
+   * @returns Salida al registrar el caso de destino, su auditoría y las notificaciones.
+   * @throws El servicio destino no existe o no tiene un responsable vigente.
+   */
+  private async derivarExpedienteCerrado(manager: EntityManager, origen: Expediente, idServicio: string, actorId: string): Promise<void> {
+    const servicio = await this.requireActiveService(idServicio, manager.getRepository(Servicio));
+    const fecha = boliviaDate(new Date());
+    const responsable = await this.citasService.obtenerResponsable(manager, idServicio, fecha);
+    await this.lockCaseSequence(manager);
+    const existente = await manager.getRepository(Expediente).findOneBy({
+      id_persona: origen.id_persona, id_servicio: idServicio, estado_caso: EstadoCaso.ACTIVO, deleted_at: IsNull(),
+    });
+    const destino = existente ?? await this.createExpedienteRecord(manager, {
+      id_persona: origen.id_persona, id_servicio: idServicio, id_profesional: responsable,
+      motivo_consulta: origen.motivo_consulta,
+      id_institucion_referencia: origen.id_institucion_referencia ?? undefined,
+    });
+    const coordinadores = await this.notificaciones.obtenerUsuariosPorRol('coordinador', manager);
+    const mensaje = `${destino.codigo_caso} · ${servicio.servicio} · ${fecha}`;
+    const enlace = `/pacientes/${encodeURIComponent(destino.id)}/historial`;
+    await this.notificaciones.notificar('caso_derivado', [responsable], {
+      claveOrigen: origen.id, titulo: 'Paciente nuevo · Caso derivado', mensaje, enlace, actorId,
+    }, manager);
+    await this.notificaciones.notificar('derivacion_informativa', coordinadores.filter((id) => id !== responsable), {
+      claveOrigen: origen.id, titulo: 'Caso derivado', mensaje, enlace, actorId,
+    }, manager);
+    await manager.getRepository(AccountActivity).save({
+      id: randomUUID(), id_usuario: actorId, id_actor: actorId, accion: 'DERIVAR_EXPEDIENTE',
+      datos: { id_expediente_origen: origen.id, id_expediente_destino: destino.id, id_servicio_destino: idServicio },
+      fecha: new Date(),
     });
   }
 
@@ -898,6 +953,7 @@ export class AtencionService {
     if (fecha < hoy) {
       throw new BadRequestException('No se puede reservar en una fecha pasada');
     }
+    await exigirPeriodoAtencion(manager, fecha);
     const servicioRepository = manager.getRepository(Servicio);
     const servicio = await this.requireActiveService(idServicio, servicioRepository);
     const sinResponsable = 'Este servicio no tiene un responsable activo.';
@@ -940,7 +996,8 @@ export class AtencionService {
     if (!responsibleAssignments.length) {
       throw new BadRequestException(sinResponsable);
     }
-    if (boliviaHoliday(fecha)) return [];
+    const holiday = boliviaHoliday(fecha);
+    if (holiday) throw new BadRequestException(`fecha: ${holiday}`);
     let fallbackToResponsible = false;
     if (idPersona) {
       const activeCase = await manager.getRepository(Expediente)
@@ -1393,11 +1450,22 @@ export class AtencionService {
     return bloque?.motivo ?? null;
   }
 
+  /**
+   * Obtiene cierres, feriados y fechas fuera del periodo para el selector.
+   * @param idServicio Entrada con el servicio.
+   * @param desde Entrada con el inicio inclusivo.
+   * @param hasta Entrada con el fin inclusivo.
+   * @param idPersona Entrada opcional para consultar disponibilidad personalizada.
+   * @param soloBloqueos Entrada para omitir el cálculo de turnos.
+   * @returns Salida con los días bloqueados y su motivo.
+   * @throws La fecha debe tener formato ISO o el intervalo de fechas está invertido.
+   */
   async fechasBloqueadasReserva(
     idServicio: string,
     desde: string,
     hasta: string,
     idPersona?: string,
+    soloBloqueos = false,
   ): Promise<Array<{ fecha: string; tipo: string }>> {
     this.validateDateRange(desde, hasta);
     await this.requireActiveService(idServicio);
@@ -1406,8 +1474,11 @@ export class AtencionService {
       .andWhere('(block.id_servicio IS NULL OR block.id_servicio = :idServicio)', { idServicio })
       .andWhere('block.fecha_inicio <= :hasta AND block.fecha_fin >= :desde', { desde, hasta })
       .andWhere('block.hora_inicio IS NULL AND block.hora_fin IS NULL')
+      .andWhere('block.id_profesional IS NULL')
       .getMany();
     const result = new Map<string, string>();
+    const periodo = await obtenerPeriodoAtencion(this.dataSource.manager);
+    const today = boliviaDate(new Date());
     for (const block of blocks) {
       const first = block.fecha_inicio < desde ? desde : block.fecha_inicio;
       const last = block.fecha_fin > hasta ? hasta : block.fecha_fin;
@@ -1417,11 +1488,20 @@ export class AtencionService {
     }
     for (let date = desde; date <= hasta; date = addDays(date, 1)) {
       if (result.has(date)) continue;
+      if (date < today) {
+        result.set(date, 'Fecha pasada');
+        continue;
+      }
+      if (!estaEnPeriodoAtencion(date, periodo)) {
+        result.set(date, MENSAJE_FUERA_PERIODO);
+        continue;
+      }
       const holiday = boliviaHoliday(date);
       if (holiday) {
         result.set(date, holiday);
         continue;
       }
+      if (soloBloqueos) continue;
       const slots = await this.disponibilidad(idServicio, date, undefined, idPersona);
       if (!slots.length) result.set(date, 'Sin atención o disponibilidad');
     }

@@ -353,8 +353,9 @@ export class AtencionResolver {
     @Args('desde') desde: string,
     @Args('hasta') hasta: string,
     @Args('id_persona', { nullable: true }) idPersona?: string,
+    @Args('solo_bloqueos', { type: () => Boolean, defaultValue: false }) soloBloqueos = false,
   ): Promise<PublicBlockedDate[]> {
-    return this.atencionService.fechasBloqueadasReserva(idServicio, desde, hasta, idPersona);
+    return this.atencionService.fechasBloqueadasReserva(idServicio, desde, hasta, idPersona, soloBloqueos);
   }
 
   @Query(() => [Reagendamiento])
@@ -453,7 +454,7 @@ export class AtencionResolver {
   }
 
   @Mutation(() => Reagendamiento)
-  @Roles('administrador')
+  @Roles('administrador', 'secretaria')
   createReagendamiento(
     @Args('input') input: CreateReagendamientoInput,
     @Context() context: GraphqlContext,

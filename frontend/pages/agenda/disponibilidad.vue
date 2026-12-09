@@ -17,10 +17,14 @@
           item-value="id"
           label="Profesional"
         />
-        <v-text-field
-          v-model="selectedDate"
-          label="Fecha"
-          type="date"
+        <p class="text-body-2">{{ errorPeriodo || avisoPeriodo }}</p>
+        <v-date-picker
+          v-if="minDate"
+          :model-value="parseAvailabilityDate(selectedDate)"
+          :min="minDate"
+          :allowed-dates="allowAvailabilityDate"
+          title="Fecha"
+          @update:model-value="selectAvailabilityDate"
         />
       </v-col>
       <v-col cols="12" md="7">
@@ -31,7 +35,7 @@
           getrows=""
           :filters="[]"
           :inputs="esResponsable ? inputs : []"
-          :can-create="Boolean(selectedDate && selectedDate >= today && !loading)"
+          :can-create="permiteFecha(selectedDate) && !loading"
           :create-data="{ fecha: selectedDate }"
           :source-items="blocks"
           :source-loading="loading"
@@ -85,6 +89,7 @@ const esResponsable = computed(() => sessionHasRole(session.roles.value, 'respon
 const profesional = ref('');
 const profesionales = ref([{ id: '', name: 'Mi disponibilidad' }]);
 const today = hoyLaPaz();
+const { minDate, errorPeriodo, permiteFecha, avisoPeriodo } = usePeriodoAtencion(today);
 const selectedDate = ref(today);
 const blocks = ref<AvailabilityBlock[]>([]);
 const loading = ref(false);
@@ -100,16 +105,65 @@ const headers = computed<Header[]>(() => [
   ...(esResponsable.value ? [{ title: 'Acciones', key: 'actions', sortable: false }] : []),
 ]);
 const inputs: Inputs[] = [
-  { field: 'fecha', descripcion: 'Fecha', type: 'date', required: true },
+  { field: 'fecha', descripcion: 'Fecha', type: 'date', required: true, validate: validateDate },
   { field: 'hora_inicio', descripcion: 'Hora de inicio', type: 'time', required: true },
   { field: 'hora_fin', descripcion: 'Hora final', type: 'time', required: true },
 ];
 
 watch([selectedDate, profesional], () => void loadBlocks());
+watch(minDate, (date) => {
+  if (!permiteFecha(selectedDate.value)) selectedDate.value = date;
+  else void loadBlocks();
+});
 onMounted(() => {
-  void loadBlocks();
   if (esResponsable.value) void loadProfessionals();
 });
+
+/**
+ * Valida el día seleccionado para registrar un bloque.
+ * @param value Entrada con la fecha de disponibilidad.
+ * @returns Salida válida o mensaje del periodo.
+ */
+function validateDate(value: unknown): true | string {
+  return permiteFecha(String(value ?? '')) || errorPeriodo.value || avisoPeriodo;
+}
+
+/**
+ * Convierte la fecha ISO de la vista en un día del selector.
+ * @param value Entrada con la fecha ISO.
+ * @returns Salida con el día local.
+ */
+function parseAvailabilityDate(value: string): Date {
+  const [year = 1970, month = 1, day = 1] = value.split('-').map(Number);
+  return new Date(year, month - 1, day);
+}
+
+/**
+ * Comprueba el día ofrecido en el calendario.
+ * @param value Entrada de Vuetify.
+ * @returns Salida verdadera si el día se puede seleccionar.
+ */
+function allowAvailabilityDate(value: unknown): boolean {
+  return value instanceof Date && permiteFecha(formatAvailabilityDate(value));
+}
+
+/**
+ * Guarda la fecha seleccionada.
+ * @param value Entrada del calendario.
+ * @returns Salida sin valor.
+ */
+function selectAvailabilityDate(value: unknown): void {
+  if (value instanceof Date && allowAvailabilityDate(value)) selectedDate.value = formatAvailabilityDate(value);
+}
+
+/**
+ * Serializa el día local del selector.
+ * @param value Entrada con el día del calendario.
+ * @returns Salida ISO para GraphQL.
+ */
+function formatAvailabilityDate(value: Date): string {
+  return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
+}
 
 /** Carga los practicantes vigentes del equipo del responsable. */
 async function loadProfessionals(): Promise<void> {
@@ -129,7 +183,7 @@ let requestVersion = 0;
 async function loadBlocks(): Promise<void> {
   const version = ++requestVersion;
   blocks.value = [];
-  if (!selectedDate.value) {
+  if (!permiteFecha(selectedDate.value)) {
     loading.value = false;
     return;
   }

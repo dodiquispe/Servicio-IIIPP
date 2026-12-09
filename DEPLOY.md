@@ -124,3 +124,34 @@ Publica el backend mediante un proxy inverso con HTTPS en el VPS. Compose expone
 - Carga local solo de lectura (health y catálogo público): 20 conexiones durante 5 min, p95 47.47 ms, cero errores. En estrés p95 superó 800 ms con 200 conexiones; se recuperó al bajar a 10. Detalles y límites en `docs/calidad/RENDIMIENTO.md`.
 - `docs/calidad/CALIDAD_ISO25010.md` registra las evidencias y pendientes: cobertura global bajo el objetivo, sin Playwright/axe, sin prueba de base caída/restauración en esta continuación y sin auditoría completa de todos los formularios/guards.
 - La verificación se mantuvo en PostgreSQL local de desarrollo (`127.0.0.1`, `servicioIIIPP`). No se aplicaron cambios a Neon ni producción. No se hizo despliegue; para avanzar a producción se requiere el punto de control explícito definido en el plan de trabajo.
+# E9 en Vercel de pruebas
+
+Configura estos destinos en Vercel. Los enlaces locales de `frontend/.vercel` y `ser-back/.vercel` apuntan a los proyectos de producción.
+
+| Proyecto | Rama Git | Root Directory | Node | Entorno de variables |
+|---|---|---|---|---|
+| iiipp-backend-pruebas | desarrollo | ser-back | 24.x | Preview, limitado a desarrollo |
+| iiipp-frontend-pruebas | desarrollo | frontend | 24.x | Preview, limitado a desarrollo |
+
+En cada proyecto usa **Settings → Environment Variables**. El backend requiere `DATABASE_URL` con pooler de pruebas, `JWT_SECRET` exclusivo de pruebas, `CORS_ORIGINS` con el origen público de pruebas y `NODE_ENV=production`. El frontend requiere `NUXT_PUBLIC_API_URL` apuntando al GraphQL de pruebas. El proxy opcional usa `NUXT_PREVIEW_GRAPHQL_UPSTREAM` y `NUXT_PREVIEW_GRAPHQL_BYPASS` únicamente si el backend Preview tiene protección de despliegue.
+
+El orden de salida es respaldo `pg_dump`, aplicación de [SQL E2 + E9](docs/sql/E9_pruebas_E2_E9.sql) en la base confirmada, `npm run seed:prod` desde `ser-back`, configuración de Vercel y envío de `desarrollo`. Antes de usar la CLI, comprueba el enlace de cada proyecto con `vercel project inspect iiipp-backend-pruebas` y `vercel project inspect iiipp-frontend-pruebas`. Para una salida desde Git, usa `git push origin desarrollo` tras confirmar ese enlace. Verifica `GET https://iiipp-backend-pruebas.vercel.app/health` y usa los enlaces Preview que devuelva Vercel para el recorrido.
+
+En una copia de trabajo separada y enlazada al proyecto de pruebas correspondiente, la alternativa de CLI es `vercel deploy --target preview`. Verifica el destino en la salida del comando antes de usar la URL.
+
+- Reserva pública. Comprueba una fecha permitida y su comprobante, un día fuera del periodo y un feriado con su nombre.
+- Administrador. Registra el pago manual, asigna y quita un recurso a Practicante e inactiva un tipo de atención.
+- Coordinador. Abre la campana y verifica el aviso de derivación.
+- Secretaria. Marca como leído el aviso de inasistencia, abre «Reagendamientos por verificar» y verifica la nueva fecha.
+- Responsable y Practicante. Comprueba la recepción de la cita y la asignación respectiva, el historial de una sesión con tipo inactivo y la edición de cuenta a 360 px.
+
+Para cargar secretos antes de abrir Codex desde PowerShell, introduce solo conexiones de pruebas. Para suites E2E, usa las variables `DB_*` de una instancia PostgreSQL local separada y retira las dos URL de la sesión que ejecute la suite.
+
+```powershell
+foreach ($name in @('DATABASE_URL','DATABASE_URL_DIRECT','JWT_SECRET')) {
+  $secure = Read-Host $name -AsSecureString
+  [Environment]::SetEnvironmentVariable($name, [pscredential]::new('iiipp', $secure).GetNetworkCredential().Password, 'Process')
+}
+```
+
+La aplicación E9 conserva los historiales. Para una salida futura a producción, vuelve a verificar hosts, variables y la distribución de estados de esa base. Tras la autorización de E8, realiza respaldo y verifica su restauración en una instancia separada, ejecuta primero SQL y seed, y solo entonces publica el código.

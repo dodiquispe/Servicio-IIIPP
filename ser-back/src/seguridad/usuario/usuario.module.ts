@@ -12,9 +12,11 @@ import { ServicioPersonal } from '../../serviciosiiipp/servicio_personal/entitie
 import { SysToken } from './entities/sys-token.entity.js';
 import { LoginActivity } from './entities/login-activity.entity.js';
 import { AccountActivity } from './entities/account-activity.entity.js';
+import { NotificacionesModule } from '../notificaciones/notificaciones.module.js';
 
 @Module({
   imports: [
+    NotificacionesModule,
     TypeOrmModule.forFeature(
       [
         Usuario,

@@ -1,3 +1,5 @@
+<!-- Navegación lateral para los cinco roles. Sin props ni eventos externos.
+     Consulta miMenu y conserva el último menú cuando falla la actualización. -->
 <template>
   <v-navigation-drawer
     v-model="website.$state.active"
@@ -64,7 +66,7 @@
 <script setup lang="ts">
 // Declaracion de importaciones como bibliotecas y componentes
 import { useDisplay } from "vuetify";
-import { useUserSession } from "~/utils/session";
+import { useUserSession, type SessionResource } from "~/utils/session";
 
 interface MenuItem {
   id: string;
@@ -117,9 +119,43 @@ const {
 const {
   public: { descripcionSistema },
 } = useRuntimeConfig();
-// Los recursos llegan desde la respuesta de inicio de sesión.
 const session = useUserSession();
+const { $service } = useNuxtApp();
+const route = useRoute();
+let menuTimer: ReturnType<typeof setInterval> | undefined;
+let loadingMenu = false;
 const menu = computed(() => buildMenu(session.recursos.value));
+
+/**
+ * Actualiza los recursos de la sesión ante cambios en los permisos del rol.
+ * @returns Salida con la sesión actualizada o el menú anterior si falla la consulta.
+ */
+async function refreshMenu(): Promise<void> {
+  const userId = session.usuario.value?.id;
+  if (!userId || loadingMenu || document.hidden) return;
+  loadingMenu = true;
+  try {
+    const result = await $service.graphql<{ miMenu: SessionResource[] }>({
+      query: "query { miMenu { id id_recurso_padre title icon path } }",
+    });
+    if (session.usuario.value?.id === userId) session.recursos.value = result.miMenu;
+  } catch {
+    // El siguiente cambio de ruta o enfoque vuelve a intentar la consulta.
+  } finally {
+    loadingMenu = false;
+  }
+}
+
+watch(() => route.fullPath, refreshMenu);
+onMounted(() => {
+  void refreshMenu();
+  window.addEventListener("focus", refreshMenu);
+  menuTimer = setInterval(refreshMenu, 60_000);
+});
+onBeforeUnmount(() => {
+  window.removeEventListener("focus", refreshMenu);
+  clearInterval(menuTimer);
+});
 const website = useSideNavStore();
 // Definir métodos y funciones
 // Vigilamos el tamano de pantalla para ajustar el menu a rail o no

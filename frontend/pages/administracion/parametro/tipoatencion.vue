@@ -1,394 +1,85 @@
+<!-- CRUD de tipos de atención para Administrador. Sin props ni eventos externos.
+     Usa parametros, createParametro, updateParametro y removeParametro.
+     Informa errores con el snackbar común. -->
 <template>
-  <v-container fluid class="tipo-atencion-page">
-    <v-sheet color="transparent" class="mx-4 mt-4">
-      <span>TIPOS DE ATENCIÓN</span>
-
-      <v-card-title
-        class="d-flex justify-space-between align-center flex-wrap ga-2"
-      >
-        <v-card-actions>
-          <v-btn
-            color="primary"
-            variant="tonal"
-            class="btn-agregar"
-            @click="nuevo"
-          >
-            <template #prepend>
-              <v-icon size="18">mdi-plus</v-icon>
-            </template>
-            AGREGAR
-          </v-btn>
-        </v-card-actions>
-
-        <v-card
-          color="transparent"
-          elevation="0"
-          class="d-flex flex-shrink-0 pa-1"
-        >
-          <v-btn
-            icon
-            variant="flat"
-            color="white"
-            class="mx-2"
-            @click="showFilters = !showFilters"
-          >
-            <v-icon icon="mdi-filter" color="grey-darken-4" />
-
-            <v-tooltip activator="parent" location="bottom">
-              Búsqueda/filtros
-            </v-tooltip>
-          </v-btn>
-
-          <v-btn
-            icon
-            variant="flat"
-            color="white"
-            class="mx-2"
-            :loading="loading"
-            @click="cargar"
-          >
-            <v-icon icon="mdi-reload" color="grey-darken-4" />
-
-            <v-tooltip activator="parent" location="bottom">
-              Recargar tabla
-            </v-tooltip>
-          </v-btn>
-        </v-card>
-      </v-card-title>
-    </v-sheet>
-
-    <v-card v-if="showFilters" color="secondary" class="pa-3 mb-3 mx-4">
-      <v-text-field
-        v-model="search"
-        label="Buscar tipo de atención"
-        prepend-inner-icon="mdi-magnify"
-        density="compact"
-        hide-details
-        clearable
-      />
-    </v-card>
-
-    <v-card class="mx-4 px-2" elevation="0">
-      <v-data-table
-        :headers="headers"
-        :items="filteredItems"
-        :loading="loading"
-        class="tabla-tipo-atencion"
-        no-data-text="No existen tipos de atención registrados"
-      >
-        <template #item.id_estado="{ item }">
-          <v-chip
-            size="small"
-            :color="item.id_estado === 1 ? 'success' : 'grey'"
-          >
-            {{ item.id_estado === 1 ? "Activo" : "Inactivo" }}
-          </v-chip>
-        </template>
-
-        <template #item.actions="{ item }">
-          <div class="d-flex justify-center ga-2">
-            <v-btn
-              icon
-              size="small"
-              color="primary"
-              variant="flat"
-              class="table-action-btn"
-              @click="editar(item)"
-            >
-              <v-icon color="white"> mdi-pencil </v-icon>
-
-              <v-tooltip activator="parent" location="bottom">
-                Editar
-              </v-tooltip>
-            </v-btn>
-
-            <v-btn
-              icon
-              size="small"
-              color="error"
-              variant="flat"
-              class="table-action-btn"
-              @click="eliminarSeleccionado = item"
-            >
-              <v-icon color="white"> mdi-delete </v-icon>
-
-              <v-tooltip activator="parent" location="bottom">
-                Eliminar
-              </v-tooltip>
-            </v-btn>
-          </div>
-        </template>
-      </v-data-table>
-    </v-card>
-
-    <v-dialog v-model="dialog" max-width="500">
-      <v-card>
-        <v-card-title>
-          {{ form.id ? "Editar tipo de atención" : "Nuevo tipo de atención" }}
-        </v-card-title>
-
-        <v-card-text>
-          <v-text-field
-            v-model="form.valor"
-            label="Tipo de atención"
-            maxlength="200"
-          />
-
-          <v-select
-            v-if="form.id"
-            v-model="form.id_estado"
-            label="Estado"
-            :items="estados"
-          />
-
-          <v-alert v-if="errorForm" class="mt-3" type="error" variant="tonal">
-            {{ errorForm }}
-          </v-alert>
-        </v-card-text>
-
-        <v-card-actions>
-          <v-spacer />
-
-          <v-btn variant="text" @click="dialog = false"> Cancelar </v-btn>
-
-          <v-btn color="primary" :loading="saving" @click="guardar">
-            Guardar
-          </v-btn>
-        </v-card-actions>
-      </v-card>
-    </v-dialog>
-
-    <v-dialog
-      :model-value="Boolean(eliminarSeleccionado)"
-      max-width="400"
-      @update:model-value="!$event && (eliminarSeleccionado = null)"
+  <main>
+    <CommonCrudTable
+      tabla="parametro"
+      titulo="Tipos de atención"
+      :headers="headers"
+      getrows=""
+      :filters="[]"
+      :inputs="inputs"
+      :source-items="items"
+      :source-loading="loading"
+      :source-reload="loadTypes"
+      :on-save="saveType"
+      id-type="Int"
     >
-      <v-card>
-        <v-card-title> Eliminar tipo de atención </v-card-title>
-
-        <v-card-text>
-          ¿Desea eliminar
-          <strong>{{ eliminarSeleccionado?.valor }}</strong
-          >?
-        </v-card-text>
-
-        <v-card-actions>
-          <v-spacer />
-
-          <v-btn variant="text" @click="eliminarSeleccionado = null">
-            Cancelar
-          </v-btn>
-
-          <v-btn color="error" :loading="saving" @click="eliminar">
-            Eliminar
-          </v-btn>
-        </v-card-actions>
-      </v-card>
-    </v-dialog>
-  </v-container>
+      <template #id_estado="{ item }">
+        <v-chip :color="item.id_estado === 1 ? 'success' : 'grey'" size="small">
+          {{ item.id_estado === 1 ? "Activo" : "Inactivo" }}
+        </v-chip>
+      </template>
+    </CommonCrudTable>
+  </main>
 </template>
 
 <script setup lang="ts">
-interface TipoAtencion {
-  id: number;
-  valor: string;
-  tipo: string;
-  id_estado: number;
-}
+import type { CrudRecord, Header, Inputs } from "~/interfaces/app/common";
 
+const TIPO_ATENCION = "tipo_atencion";
 const { $service } = useNuxtApp();
-
+const message = useMessage();
+const items = ref<CrudRecord[]>([]);
 const loading = ref(false);
-const saving = ref(false);
-
-const dialog = ref(false);
-const search = ref("");
-const showFilters = ref(true);
-
-const errorForm = ref("");
-
-const items = ref<TipoAtencion[]>([]);
-const eliminarSeleccionado = ref<TipoAtencion | null>(null);
-
-const estados = [
-  { title: "Activo", value: 1 },
-  { title: "Inactivo", value: 2 },
+const headers: Header[] = [
+  { title: "Tipo de atención", key: "valor" },
+  { title: "Estado", key: "id_estado", crearColumna: true },
+  { title: "Acciones", key: "actions", sortable: false },
+];
+const inputs: Inputs[] = [
+  { field: "valor", descripcion: "Tipo de atención", type: "text", required: true, maxlength: 200 },
+  { field: "id_estado", descripcion: "Estado", type: "estado", items: [
+    { title: "Activo", value: 1 }, { title: "Inactivo", value: 2 },
+  ] },
 ];
 
-const form = reactive({
-  id: null as number | null,
-  valor: "",
-  id_estado: 1,
-});
-
-const headers = [
-  {
-    title: "Tipo de atención",
-    key: "valor",
-  },
-  {
-    title: "Estado",
-    key: "id_estado",
-  },
-  {
-    title: "Acciones",
-    key: "actions",
-    sortable: false,
-  },
-];
-
-const filteredItems = computed(() => {
-  const texto = search.value.trim().toLowerCase();
-
-  if (!texto) return items.value;
-
-  return items.value.filter((item) => item.valor.toLowerCase().includes(texto));
-});
-
-onMounted(cargar);
-
-async function cargar() {
+/**
+ * Carga los tipos activos e inactivos para su administración.
+ * @returns Salida con la lista de tipos.
+ */
+async function loadTypes(): Promise<void> {
   loading.value = true;
-
   try {
-    const result = await $service.graphql<{
-      parametrosByTipo: TipoAtencion[];
-    }>({
-      query: `
-        query {
-          parametrosByTipo(tipo:"tipo_atencion"){
-            id
-            valor
-            tipo
-            id_estado
-          }
-        }
-      `,
+    const result = await $service.graphql<{ parametros: Array<{ tipo: string; id_estado: number; valor: string }> }>({
+      query: "query { parametros { id valor tipo id_estado } }",
     });
-
-    items.value = result.parametrosByTipo.filter(item => [1, 2].includes(item.id_estado));
+    items.value = result.parametros.filter((item) => item.tipo === TIPO_ATENCION && [1, 2].includes(item.id_estado))
+      .sort((first, second) => first.valor.localeCompare(second.valor, "es"));
+  } catch (error) {
+    message.error(error instanceof Error ? error.message : "No se pudieron consultar los tipos de atención.");
   } finally {
     loading.value = false;
   }
 }
 
-function nuevo() {
-  form.id = null;
-  form.valor = "";
-  form.id_estado = 1;
-  errorForm.value = "";
-  dialog.value = true;
+/**
+ * Guarda el tipo desde el diálogo común.
+ * @param data Entrada con los valores del formulario.
+ * @param isEditing Entrada que identifica una edición.
+ * @returns Salida al confirmar la mutación.
+ * @throws Propaga el error del catálogo al diálogo común.
+ */
+async function saveType(data: CrudRecord, isEditing: boolean): Promise<void> {
+  const input = { tipo: TIPO_ATENCION, valor: String(data.valor ?? "").trim(), id_estado: Number(data.id_estado ?? 1) };
+  await $service.graphql({
+    query: isEditing
+      ? "mutation ($input: UpdateParametroInput!) { updateParametro(updateParametroInput: $input) { id } }"
+      : "mutation ($input: CreateParametroInput!) { createParametro(createParametroInput: $input) { id } }",
+    variables: { input: isEditing ? { ...input, id: data.id } : input },
+  });
 }
 
-function editar(item: TipoAtencion) {
-  form.id = item.id;
-  form.valor = item.valor;
-  form.id_estado = item.id_estado;
-  errorForm.value = "";
-  dialog.value = true;
-}
-
-async function guardar() {
-  if (!form.valor.trim()) {
-    errorForm.value = "Ingrese un tipo de atención";
-    return;
-  }
-
-  saving.value = true;
-
-  try {
-    if (form.id === null) {
-      await $service.graphql({
-        query: `
-          mutation($input: CreateParametroInput!){
-            createParametro(
-              createParametroInput:$input
-            ){
-              id
-            }
-          }
-        `,
-        variables: {
-          input: {
-            tipo: "tipo_atencion",
-            valor: form.valor,
-          },
-        },
-      });
-    } else {
-      await $service.graphql({
-        query: `
-          mutation($input: UpdateParametroInput!){
-            updateParametro(
-              updateParametroInput:$input
-            ){
-              id
-            }
-          }
-        `,
-        variables: {
-          input: {
-            id: form.id,
-            tipo: "tipo_atencion",
-            valor: form.valor,
-            id_estado: form.id_estado,
-          },
-        },
-      });
-    }
-
-    dialog.value = false;
-    await cargar();
-  } finally {
-    saving.value = false;
-  }
-}
-
-async function eliminar() {
-  if (!eliminarSeleccionado.value) return;
-
-  saving.value = true;
-
-  try {
-    await $service.graphql({
-      query: `
-        mutation($id:Int!){
-          removeParametro(id:$id){
-            id
-          }
-        }
-      `,
-      variables: {
-        id: eliminarSeleccionado.value.id,
-      },
-    });
-
-    eliminarSeleccionado.value = null;
-
-    await cargar();
-  } finally {
-    saving.value = false;
-  }
-}
+onMounted(loadTypes);
 </script>
-
-<style scoped>
-.tipo-atencion-page {
-  min-width: 0;
-}
-.btn-agregar {
-  height: 32px !important;
-  min-height: 32px !important;
-  font-weight: 400;
-  text-transform: none;
-}
-
-.tabla-tipo-atencion :deep(.v-data-table-header) {
-  background-color: rgb(var(--v-theme-primary));
-}
-
-.tabla-tipo-atencion :deep(thead th) {
-  background-color: rgb(var(--v-theme-secondary)) !important;
-  color: rgb(0, 0, 0) !important;
-}
-</style>

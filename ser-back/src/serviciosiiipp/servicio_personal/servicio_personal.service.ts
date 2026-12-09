@@ -22,6 +22,8 @@ import { UpdateServicioPersonalInput } from './dto/update-servicio_personal.inpu
 import { ServicioPersonal } from './entities/servicio_personal.entity.js';
 import { Servicio } from '../servicio/entities/servicio.entity.js';
 import { AssignStaffInput } from './dto/assign-staff.input.js';
+import { NotificacionesService } from '../../seguridad/notificaciones/notificaciones.service.js';
+import { serviciosConResponsable } from '../servicio/servicio.service.js';
 
 @Injectable()
 export class ServicioPersonalService {
@@ -30,6 +32,7 @@ export class ServicioPersonalService {
     private readonly servicioPersonalRepository: Repository<ServicioPersonal>,
     @InjectDataSource('services')
     private readonly dataSource: DataSource,
+    private readonly notificaciones: NotificacionesService,
   ) {}
 
   async create(
@@ -259,6 +262,7 @@ export class ServicioPersonalService {
           await this.audit(manager, assignment, actorId, 'BAJA_ASIGNACION_POR_CUENTA', {
             estado_anterior: 1, estado_nuevo: 2,
           });
+          await this.notificarServicioSinResponsable(manager, assignment, actorId, endedAt);
         }
         await manager
           .getRepository(UsuarioRol)
@@ -398,9 +402,33 @@ export class ServicioPersonalService {
       await this.audit(manager, assignment, actorId, 'DAR_BAJA_ASIGNACION', {
         estado_anterior: 1, estado_nuevo: 2, fecha_fin: assignment.fecha_fin,
       });
+      await this.notificarServicioSinResponsable(manager, assignment, actorId, today);
 
       return this.findOneWith(manager, id);
     });
+  }
+
+  /**
+   * Avisa a Coordinación cuando la baja de un responsable deja vacante su servicio.
+   * @param manager Entrada con la transacción de baja.
+   * @param assignment Entrada con la asignación finalizada.
+   * @param actorId Entrada con quien efectuó la baja.
+   * @param fecha Entrada con el día de la baja en La Paz.
+   * @returns Salida al registrar el aviso, si corresponde.
+   */
+  private async notificarServicioSinResponsable(manager: EntityManager, assignment: ServicioPersonal, actorId: string, fecha: string): Promise<void> {
+    if (!assignment.id_rol || assignment.fecha_inicio > fecha) return;
+    const rol = await manager.getRepository(Rol).findOneBy({ id: assignment.id_rol });
+    if (!rol || !normalizeRoleName(rol.descripcion).includes('responsable')) return;
+    const servicios = manager.getRepository(Servicio);
+    if (await serviciosConResponsable(servicios).andWhere('servicio.id = :id', { id: assignment.id_servicio }).getExists()) return;
+    const servicio = await servicios.findOneBy({ id: assignment.id_servicio, id_estado: 1 });
+    if (!servicio) return;
+    const destinatarios = await this.notificaciones.obtenerUsuariosPorRol('coordinador', manager);
+    await this.notificaciones.notificar('servicio_sin_responsable', destinatarios, {
+      claveOrigen: `${assignment.id}:${fecha}`, titulo: 'Servicio sin responsable',
+      mensaje: `${servicio.servicio} · ${fecha}`, enlace: '/administracion/responsables-servicio', actorId,
+    }, manager);
   }
 
   private async lockService(

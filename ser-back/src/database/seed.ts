@@ -11,6 +11,7 @@ const resources = [
   ['Reservas y pagos', '/administracion/reservas-pagos', 'mdi-cash-register', [0]],
   ['Responsables por servicio', '/administracion/responsables-servicio', 'mdi-account-tie', [1]],
   ['Estados', '/administracion/estados', 'mdi-list-status', [0]],
+  ['Tipos de atención', '/administracion/parametro/tipoatencion', 'mdi-format-list-bulleted', [0]],
   ['Roles', '/administracion/seguridad/roles', 'mdi-shield-account', [0]],
   ['Recursos', '/administracion/seguridad/recursos', 'mdi-menu', [0]],
   ['Permisos de rol', '/administracion/seguridad/rolrecursos', 'mdi-lock', [0]],
@@ -36,6 +37,7 @@ async function seed(): Promise<void> {
     await dataSource.initialize();
     await dataSource.transaction(async (manager) => {
       await manager.query("SELECT pg_advisory_xact_lock(hashtext('iiipp-seed-prod'))");
+      await manager.query("SELECT pg_advisory_xact_lock(hashtext('iiipp-rol-recurso'))");
       const states = await manager.query('SELECT id FROM seguridad.estado WHERE id IN (1, 2, 3)');
       if (states.length !== 3) throw new Error('Faltan los estados base 1, 2 y 3');
 
@@ -76,7 +78,7 @@ async function seed(): Promise<void> {
           await manager.query(
             `INSERT INTO seguridad.rol_recurso (id, id_rol, id_recurso, id_estado)
              SELECT $1, $2::uuid, $3::varchar, 1 WHERE NOT EXISTS (
-               SELECT 1 FROM seguridad.rol_recurso WHERE id_rol = $2::uuid AND id_recurso = $3::varchar AND id_estado = 1 AND _deleted_at IS NULL
+               SELECT 1 FROM seguridad.rol_recurso WHERE id_rol = $2::uuid AND id_recurso = $3::varchar
              )`,
             [randomUUID(), roleIds[roleIndex], id],
           );
@@ -85,6 +87,7 @@ async function seed(): Promise<void> {
 
       for (const [type, values] of Object.entries({
         genero: ['Femenino', 'Masculino', 'Sin especificar'],
+        tipo_atencion: ['Orientación', 'Psicoterapia', 'Evaluación', 'Entrevista', 'Seguimiento', 'Derivación'],
         dia_semana: ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'],
         extension: ['La Paz', 'Cochabamba', 'Santa Cruz', 'Oruro', 'Potosí', 'Chuquisaca', 'Tarija', 'Beni', 'Pando'],
       })) {
@@ -98,6 +101,17 @@ async function seed(): Promise<void> {
           );
         }
       }
+
+      await manager.query(`
+        INSERT INTO public.parametro (tipo, valor, id_estado)
+        SELECT d.tipo, d.valor, 1 FROM (VALUES
+          ('periodo_atencion_inicio', '02-01'),
+          ('periodo_atencion_fin', '12-15'),
+          ('notificacion_recordatorio_horas', '24'),
+          ('notificacion_retencion_dias', '90')
+        ) AS d(tipo, valor)
+        WHERE NOT EXISTS (SELECT 1 FROM public.parametro p WHERE lower(btrim(p.tipo)) = d.tipo);
+      `);
 
       const [admin] = await manager.query(
         `SELECT 1 FROM seguridad.usuario_rol ur

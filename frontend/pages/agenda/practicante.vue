@@ -98,6 +98,7 @@ interface Schedule { hora_inicio: string; hora_fin: string; id_profesional: stri
 const { $service } = useNuxtApp();
 const session = useUserSession();
 const weekDate = ref(localDate(mondayOf(new Date())));
+const { minDate, estaEnPeriodo } = usePeriodoAtencion(localDate(new Date()));
 const events = ref<AgendaEvent[]>([]);
 const serviceOptions = ref<ServiceOption[]>([]);
 const selectedService = ref<string | null>(null);
@@ -139,7 +140,7 @@ const agendaDays = computed(() => {
   return names.slice(0, hasSaturday ? 6 : 5).map((name, index) => {
     const date = localDate(addDays(parseLocalDate(weekStart.value), index));
     return { date, label: `${name} ${date.slice(8, 10)}/${date.slice(5, 7)}` };
-  });
+  }).filter((day) => estaEnPeriodo(day.date));
 });
 const agendaHours = computed(() => {
   const duration = selectedServiceRecord.value?.duracion_sesion_min ?? 60;
@@ -152,6 +153,9 @@ const agendaHours = computed(() => {
 });
 
 watch([weekDate, selectedProfessional, selectedService], () => void loadWeek());
+watch(minDate, (fecha) => {
+  if (fecha && !estaEnPeriodo(localDate(new Date()))) weekDate.value = localDate(mondayOf(parseLocalDate(fecha)));
+});
 watch(selectedService, () => void loadSchedule());
 onMounted(() => {
   void loadServiceOptions();

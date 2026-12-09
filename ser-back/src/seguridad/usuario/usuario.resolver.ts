@@ -258,6 +258,17 @@ export class UsuarioResolver {
     );
   }
 
+  /**
+   * Consulta los permisos de navegación vigentes de la cuenta.
+   * @param context Entrada con el actor del token.
+   * @returns Salida con el menú que puede mostrar el frontend.
+   */
+  @Query(() => [MenuResourceOutput])
+  @Roles('administrador', 'coordinador', 'responsable', 'practicante', 'secretaria')
+  miMenu(@Context() context: { req: AuthenticatedRequest }) {
+    return this.usuarioService.obtenerMiMenu(context.req.user!.sub);
+  }
+
   @Mutation(() => Usuario, { name: 'actualizarMiPerfil' })
   @Roles('administrador', 'coordinador', 'responsable', 'practicante', 'secretaria')
   actualizarMiPerfil(

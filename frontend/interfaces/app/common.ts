@@ -83,6 +83,7 @@ export interface Inputs {
   max?: number;
   integer?: boolean;
   numericMessage?: string;
+  validate?: (value: unknown) => true | string;
   items?: Array<string | number | SelectOption>;
   itemTitle?: string;
   itemValue?: string;

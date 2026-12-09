@@ -1,3 +1,5 @@
+<!-- Barra de navegación del personal autenticado. Sin props ni eventos externos.
+     Consulta misServicios, conserva el menú si falla y delega la bandeja a la campana. -->
 <template>
   <v-toolbar height="70" class="nav-menu">
     <v-app-bar-nav-icon icon="mdi-menu" @click="openCloseMenu"></v-app-bar-nav-icon>
@@ -11,9 +13,7 @@
       <v-tooltip activator="parent" location="bottom"> Recargar esta pagina </v-tooltip>
       <v-icon icon="mdi-reload" />
     </v-btn>
-    <v-btn icon aria-label="Notificaciones">
-      <v-icon icon="mdi-bell" />
-    </v-btn>
+    <CommonCampanaNotificaciones />
     <AppToggleTheme />
     <!-- Menu del avatar -->
     <v-menu open-on-click location="center" width="400" open-delay="100" close-delay="700">

@@ -112,9 +112,9 @@ FROM (VALUES
   ('administrador', '/administracion/reservas-pagos'),
   ('secretaria', '/secretaria/pagos')
 ) AS v(rol, path)
-JOIN LATERAL (SELECT id FROM seguridad.rol WHERE lower(btrim(descripcion)) = v.rol AND id_estado = 1 ORDER BY id LIMIT 1) r ON true
+JOIN LATERAL (SELECT id AS id_rol FROM seguridad.rol WHERE lower(btrim(descripcion)) = v.rol AND id_estado = 1 ORDER BY id LIMIT 1) r ON true
 JOIN LATERAL (SELECT id AS id_recurso FROM seguridad.recurso WHERE path = v.path AND id_estado = 1 AND _deleted_at IS NULL ORDER BY id LIMIT 1) x ON true
-WHERE NOT EXISTS (SELECT 1 FROM seguridad.rol_recurso rr WHERE rr.id_rol = r.id_rol AND rr.id_recurso = x.id_recurso AND rr.id_estado = 1 AND rr._deleted_at IS NULL);
+WHERE NOT EXISTS (SELECT 1 FROM seguridad.rol_recurso rr WHERE rr.id_rol = r.id_rol AND rr.id_recurso = x.id_recurso);
 
 COMMIT;
 

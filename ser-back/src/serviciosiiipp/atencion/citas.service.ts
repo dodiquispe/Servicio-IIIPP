@@ -18,6 +18,7 @@ import { ReagendarCitaInput } from './dto/atencion.input.js';
 import { CambiarEstadoGestionInput, RegistrarPagoManualInput } from './dto/atencion.input.js';
 import { AtencionService } from './atencion.service.js';
 import { appointmentHasStarted, isConfirmedForAttendance } from './citas-rules.js';
+import { NotificacionesService } from '../../seguridad/notificaciones/notificaciones.service.js';
 
 @Injectable()
 export class CitasService {
@@ -25,7 +26,33 @@ export class CitasService {
     @InjectDataSource('services') private readonly db: DataSource,
     private readonly estados: EstadoService,
     @Inject(forwardRef(() => AtencionService)) private readonly atencion: Pick<AtencionService, 'disponibilidadConManager' | 'ensureExpedienteForPaidReservation'>,
+    private readonly notificaciones: NotificacionesService,
   ) {}
+
+  /**
+   * Emite el aviso de una cita con los únicos datos permitidos.
+   * @param manager Entrada con la transacción de la cita.
+   * @param cita Entrada con la cita relacionada.
+   * @param evento Entrada con el tipo de evento.
+   * @param destinatarios Entrada con los usuarios calculados.
+   * @param aviso Entrada con el título, ruta, actor y clave del evento.
+   * @returns Salida al terminar la emisión.
+   */
+  private async notificarCita(
+    manager: EntityManager,
+    cita: Cita,
+    evento: string,
+    destinatarios: string[],
+    aviso: { titulo: string; enlace: string; actorId: string; claveOrigen: string },
+  ): Promise<void> {
+    const [expediente, servicio] = await Promise.all([
+      manager.getRepository(Expediente).findOneBy({ id: cita.id_expediente }),
+      manager.getRepository(Servicio).findOneBy({ id: cita.id_servicio }),
+    ]);
+    const mensaje = [expediente?.codigo_caso, servicio?.servicio, `${cita.fecha} ${cita.hora_inicio.slice(0, 5)}`]
+      .filter(Boolean).join(' · ');
+    await this.notificaciones.notificar(evento, destinatarios, { ...aviso, mensaje }, manager);
+  }
 
   private async audit(manager: EntityManager, actor: string, accion: string, datos: Record<string, unknown>) {
     await manager.getRepository(AccountActivity).save({ id: randomUUID(), id_usuario: actor, id_actor: actor, accion, datos, fecha: new Date() });
@@ -115,6 +142,9 @@ export class CitasService {
       expediente.id_responsable ??= responsable;
       await manager.save(expediente);
       await this.audit(manager, actor, 'REGISTRAR_PAGO_MANUAL', { id_pago: savedPayment.id, id_reserva: reserva.id, id_cita: cita.id, monto, referencia: savedPayment.referencia_externa, observacion: savedPayment.observacion });
+      await this.notificarCita(manager, cita, 'cita_agendada', [responsable], {
+        titulo: 'Paciente nuevo · Cita agendada', enlace: '/agenda/practicante', actorId: actor, claveOrigen: cita.id,
+      });
       return pagoRepository.findOneOrFail({ where: { id: savedPayment.id }, relations: { estado: true } });
     });
   }
@@ -145,6 +175,7 @@ export class CitasService {
         if (cita && ['CANCELADA', 'EXPIRADA'].includes(input.codigo)) {
           cita.id_estado = await this.estados.obtenerEstadoId('ESTADO_CITA', 'CANCELADA', manager);
           await manager.save(cita); entityId = cita.id;
+          await this.notificarCancelacion(manager, cita, actor);
         }
       } else if (input.tipo_estado === 'ESTADO_PAGO') {
         if (input.codigo === 'PAGADO') throw new BadRequestException('Use Registrar pago para confirmar el pago y agendar');
@@ -178,6 +209,7 @@ export class CitasService {
         cita.id_estado = estado.id;
         await manager.save(cita); entityId = cita.id;
         if (input.codigo === 'CANCELADA') {
+          await this.notificarCancelacion(manager, cita, actor);
           reserva.estado_reserva = EstadoReserva.CANCELADA;
           const cancelledReservation = await manager.getRepository(Estado).findOneBy({ tipo: 'ESTADO_RESERVA', codigo: 'CANCELADA' });
           if (cancelledReservation) reserva.id_estado = cancelledReservation.id;
@@ -218,6 +250,11 @@ export class CitasService {
       cita.id_practicante = practicante;
       await manager.update(Cita, cita.id, { id_practicante: practicante });
       await this.audit(manager, actor, 'ASIGNAR_PRACTICANTE', { id_cita: id, anterior, id_practicante: practicante, id_responsable: cita.id_responsable });
+      if (anterior !== practicante) {
+        await this.notificarCita(manager, cita, 'caso_asignado', [practicante], {
+          titulo: 'Caso asignado', enlace: '/agenda/practicante', actorId: actor, claveOrigen: cita.id_expediente,
+        });
+      }
       return cita;
     };
     return transaction ? save(transaction) : this.db.transaction(save);
@@ -310,6 +347,13 @@ export class CitasService {
       await manager.save(reserva);
       await manager.save(Cita, { id: cita.id, id_estado: cita.id_estado });
       await this.audit(manager, actor, 'MARCAR_ASISTENCIA', { id_cita: id, asistio });
+      if (!asistio) {
+        const secretarias = await this.notificaciones.obtenerUsuariosPorRol('secretaria', manager);
+        await this.notificarCita(manager, cita, 'no_asistio', secretarias, {
+          titulo: 'Paciente no asistió', enlace: '/secretaria/reagendamientos', actorId: actor,
+          claveOrigen: `${cita.id}:${cita.fecha}:${cita.hora_inicio}`,
+        });
+      }
       return manager.getRepository(Cita).findOneOrFail({ where: { id }, relations: { estado: true } });
     });
   }
@@ -319,8 +363,10 @@ export class CitasService {
     if (!/^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(datos.hora_inicio)) throw new BadRequestException('La hora debe tener el formato HH:mm o HH:mm:ss');
     return this.db.transaction(async manager => {
       const cita = await this.cita(manager, id);
-      await this.authorize(cita, actor, roles);
-      if (!['AGENDADA', 'NO_ASISTIO', 'REAGENDADA'].includes(cita.estado.descripcion)) throw new BadRequestException('La cita no admite reagendamiento');
+      const estadoActual = cita.estado.codigo ?? cita.estado.descripcion.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, '_');
+      const gestionaInasistencia = estadoActual === 'NO_ASISTIO' && roles.some((role) => role.trim().toLowerCase() === 'secretaria');
+      if (!gestionaInasistencia) await this.authorize(cita, actor, roles);
+      if (!['AGENDADA', 'NO_ASISTIO', 'REAGENDADA'].includes(estadoActual)) throw new BadRequestException('La cita no admite reagendamiento');
       const reserva = await this.reservation(manager, cita.id_reserva);
       await this.lock(manager, `reserva-${cita.id_servicio}-${datos.fecha}`);
       for (const p of [cita.id_responsable, cita.id_practicante].filter(Boolean).sort()) await this.lock(manager, `profesional-${p}-${datos.fecha}`);
@@ -337,8 +383,26 @@ export class CitasService {
       await manager.save(reserva);
       await manager.update(Cita, id, { fecha: datos.fecha, hora_inicio: slot.hora_inicio, hora_fin: slot.hora_fin, id_estado: await this.estados.obtenerEstadoId('ESTADO_CITA', 'REAGENDADA', manager) });
       await this.audit(manager, actor, 'REAGENDAR_CITA', { id_cita: id, ...datos });
+      await this.notificarCita(manager, { ...cita, fecha: datos.fecha, hora_inicio: slot.hora_inicio }, 'cita_reagendada',
+        [cita.id_responsable, cita.id_practicante].filter((userId): userId is string => Boolean(userId)), {
+          titulo: 'Cita reagendada', enlace: '/agenda/practicante', actorId: actor, claveOrigen: `${cita.id}:${count + 1}`,
+        });
       return manager.getRepository(Cita).findOneOrFail({ where: { id }, relations: { estado: true } });
     });
+  }
+
+  /**
+   * Informa la cancelación al equipo de la cita.
+   * @param manager Entrada con la transacción.
+   * @param cita Entrada con la cita cancelada.
+   * @param actorId Entrada con quien cambió el estado.
+   * @returns Salida cuando se registra el aviso.
+   */
+  private async notificarCancelacion(manager: EntityManager, cita: Cita, actorId: string): Promise<void> {
+    await this.notificarCita(manager, cita, 'cita_cancelada',
+      [cita.id_responsable, cita.id_practicante].filter((userId): userId is string => Boolean(userId)), {
+        titulo: 'Cita cancelada', enlace: '/agenda/practicante', actorId, claveOrigen: cita.id,
+      });
   }
 
   async agenda(actor: string, roles: string[]) {

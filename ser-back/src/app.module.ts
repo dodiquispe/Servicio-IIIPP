@@ -32,6 +32,7 @@ import { InstitucionReferenciaModule } from './serviciosiiipp/institucion-refere
 import { DisponibilidadModule } from './serviciosiiipp/disponibilidad/disponibilidad.module.js';
 import { GraphqlAuthGuard } from './seguridad/auth/graphql-auth.guard.js';
 import { GraphqlRolesGuard } from './seguridad/auth/graphql-roles.guard.js';
+import { NotificacionesModule } from './seguridad/notificaciones/notificaciones.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -45,7 +46,7 @@ function requiredEnv(name: string): string {
 
 @Module({
   imports: [
-    ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: production }),
+    ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: production || process.env.NODE_ENV === 'test' }),
     TypeOrmModule.forRootAsync({
       name: 'services',
       useFactory: () => {
@@ -107,6 +108,7 @@ function requiredEnv(name: string): string {
     AtencionModule,
     InstitucionReferenciaModule,
     DisponibilidadModule,
+    NotificacionesModule,
   ],
   controllers: [AppController, HealthController],
   providers: [

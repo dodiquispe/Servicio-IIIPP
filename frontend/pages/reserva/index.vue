@@ -1,4 +1,6 @@
 ﻿<template>
+  <!-- Reserva pública sin props ni eventos. Consulta periodo, fechasBloqueadasReserva
+       y horariosDisponibles antes de crear la reserva. Los errores se muestran en el formulario. -->
   <v-container class="booking-page" max-width="900">
     <v-card class="pa-6 pa-sm-8" rounded="lg" elevation="2">
       <div class="text-overline text-primary">RESERVA · PASO 2 DE 3</div>
@@ -38,6 +40,7 @@
       </div>
 
       <h2 class="text-h6 mt-4 mb-3">Selecciona un día</h2>
+      <p class="text-body-2 mb-2">{{ errorPeriodo || avisoPeriodo }}</p>
       <div class="date-picker">
         <v-btn
           icon="mdi-chevron-left"
@@ -53,7 +56,7 @@
             type="button"
             class="date-card"
             :class="{ 'date-card--selected': reserva.fecha === day.value }"
-            :disabled="cargandoFechasBloqueadas || Boolean(errorFechasBloqueadas) || Boolean(blockedDates[day.value])"
+            :disabled="!permiteFecha(day.value) || cargandoFechasBloqueadas || Boolean(errorFechasBloqueadas) || Boolean(blockedDates[day.value])"
             :title="blockedDates[day.value] ? `No disponible: ${blockedDates[day.value]}` : undefined"
             :aria-pressed="reserva.fecha === day.value"
             @click="selectDay(day.value)"
@@ -231,17 +234,19 @@ const cargandoFechasBloqueadas = ref(false);
 let bloqueosRequest = 0;
 let horariosRequest = 0;
 const errorFechasBloqueadas = ref("");
+const { minDate, errorPeriodo, permiteFecha, avisoPeriodo } = usePeriodoAtencion(localDate(new Date()));
 
-const days = computed(() => {
+const visibleDays = computed(() => {
   const result: Array<{
     value: string;
     weekday: string;
     number: string;
     month: string;
   }> = [];
-  const [year, month, day] = localDate(new Date()).split("-").map(Number);
+  if (!minDate.value) return result;
+  const [year, month, day] = minDate.value.split("-").map(Number);
   const firstDay = new Date(Date.UTC(year!, month! - 1, day!));
-  for (let offset = 0; offset < Math.max(14, dateOffset.value + 14); offset += 1) {
+  for (let offset = dateOffset.value; offset < dateOffset.value + 7; offset += 1) {
     const date = new Date(firstDay);
     date.setUTCDate(firstDay.getUTCDate() + offset);
     result.push({
@@ -257,22 +262,22 @@ const days = computed(() => {
   }
   return result;
 });
-const visibleDays = computed(() => days.value.slice(dateOffset.value, dateOffset.value + 7));
 
-onMounted(() => {
-  if (!admision.value.id_persona) return;
-  const hoy = days.value[0]?.value ?? "";
-  if (reserva.value.fecha < hoy) reserva.value.fecha = hoy;
+watch(minDate, (fecha) => {
+  if (!permiteFecha(reserva.value.fecha)) reserva.value.fecha = fecha;
 });
 
 watch(
-  () => [servicioSeleccionado.value?.id, dateOffset.value] as const,
+  () => [servicioSeleccionado.value?.id, dateOffset.value, minDate.value] as const,
   async ([idServicio]) => {
     const requestId = ++bloqueosRequest;
     blockedDates.value = {};
     errorFechasBloqueadas.value = "";
     cargandoFechasBloqueadas.value = Boolean(idServicio);
-    if (!idServicio) return;
+    if (!idServicio || !minDate.value) {
+      cargandoFechasBloqueadas.value = false;
+      return;
+    }
     const desde = visibleDays.value[0]?.value;
     const hasta = visibleDays.value.at(-1)?.value;
     if (!desde || !hasta) return;
@@ -341,7 +346,7 @@ watch(
 );
 
 function selectDay(date: string) {
-  if (blockedDates.value[date]) return;
+  if (!permiteFecha(date) || blockedDates.value[date]) return;
   reserva.value.fecha = date;
 }
 

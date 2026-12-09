@@ -212,3 +212,15 @@ Las primeras repeticiones fallaron por entorno mal cargado (variables PostgreSQL
 - No se confirmó respaldo y restore, TLS/HTTPS desplegado, secretos ausentes del historial ni enmascarado efectivo de logs en todos los puntos.
 - No se consultaron planes vigentes de Neon/Vercel. Los resultados locales no permiten afirmar escalabilidad del alojamiento.
 - El rendimiento no ejercitó mutaciones ni una base aislada dedicada; no se insertó carga persistente en la base compartida de desarrollo.
+
+## E9 · Reservas, cuenta y permisos
+
+| Característica | Evidencia y alcance |
+|---|---|
+| Adecuación funcional | Periodo anual y feriados en reserva y reagendamiento. Bandeja autenticada, avisos transaccionales, derivación, CRUD de tipos de atención y permisos por rol. La trazabilidad está en el backlog. |
+| Seguridad | Los avisos se consultan y marcan por usuario del token. El catálogo de tipos de atención y los cambios de permisos requieren Administrador. El texto de los avisos de caso usa solo código, servicio y fecha u hora. |
+| Fiabilidad | Índice único por destinatario, evento y origen. Recordatorios evaluados en la consulta de bandeja y retención lógica. El bloqueo de login vigente conserva estado por proceso. |
+| Usabilidad | La cuenta usa el diálogo y snackbar comunes. La barra actualiza la campana al enfocar y cada 60 segundos. La evaluación visual de 360 px y accesibilidad con navegador queda pendiente. |
+| Portabilidad | PostgreSQL local separado para migración, SQL y pruebas. La verificación de Vercel y el despliegue dependen de confirmar proyectos, rama y variables de pruebas. |
+
+Los resultados por caso y el inventario de cambios constan en el [informe E9](reportes/E9.md).

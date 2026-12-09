@@ -30,3 +30,13 @@ Código revisado; build/lint/unit/E2E con resultados reproducibles; escenarios B
 ## Post-game E6
 
 Después de las mediciones de carga, estrés y escalabilidad se revisan percentiles, errores, recuperación, consultas `EXPLAIN (ANALYZE, BUFFERS)`, decisiones de pool/conexiones y límites del proveedor; se registran hallazgos y acciones para el sprint siguiente. Aún sin resultados de E6.
+## Trazabilidad E9
+
+| ID | Caso de uso | Implementación | Evidencia |
+|---|---|---|---|
+| E9-01 | Avisar asignación, pago, derivación e inasistencia | `CitasService`, `AtencionService`, `NotificacionesService`, campana | E2E de citas y bandeja |
+| E9-02 | Reservar y reagendar dentro del periodo | `periodo-atencion.ts`, `usePeriodoAtencion`, selectores de fecha | Unitarias, Cucumber y E2E de reserva |
+| E9-03 | Impedir reserva en feriado o cierre | `bolivia-holidays.ts`, `bloque_agenda` | Unitarias, Cucumber y E2E C-15 |
+| E9-04 | Editar mi contacto | `/user/cuenta`, `actualizarMiPerfil`, diálogo común | Validadores unitarios y revisión visual pendiente |
+| E9-05 | Gestionar recursos por rol | `RolRecursoService`, `miMenu`, `RolSelect` | E2E GraphQL de cinco roles, duplicado, baja y reactivación |
+| E9-06 | Administrar tipos de atención | `PARAMETRO.tipo_atencion`, CRUD, selector común | Cucumber, E2E de sesiones y auditoría |

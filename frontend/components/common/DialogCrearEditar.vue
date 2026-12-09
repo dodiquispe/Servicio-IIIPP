@@ -1,3 +1,6 @@
+<!-- Diálogo CRUD para los roles autorizados en cada tabla. Recibe configuración y datos,
+     emite update:modelValue y reload-item, ejecuta las mutaciones configuradas o onSave
+     y muestra los errores con el snackbar común. -->
 <template>
   <v-dialog
     :model-value="modelValue"
@@ -204,6 +207,7 @@
                   :rules="rulesFor(input)"
                   :required="input.required"
                   :maxlength="input.maxlength ?? 200"
+                  :validate-on="input.validate ? 'input' : undefined"
                   density="compact"
                   variant="outlined"
                   hide-details="auto"
@@ -306,6 +310,11 @@ function toFormValue(value: unknown) {
     : undefined;
 }
 
+/**
+ * Compone las reglas del campo común y su validación específica.
+ * @param input Entrada de configuración del campo.
+ * @returns Salida con las reglas que Vuetify evalúa.
+ */
 function rulesFor(input: Inputs) {
   const rules: Array<(value: unknown) => boolean | string> = [];
   if (input.required && input.type !== "hidden")
@@ -350,6 +359,7 @@ function rulesFor(input: Inputs) {
       );
       return allowed || "Seleccione un ícono disponible de la lista";
     });
+  if (input.validate) rules.push(input.validate);
   return rules;
 }
 

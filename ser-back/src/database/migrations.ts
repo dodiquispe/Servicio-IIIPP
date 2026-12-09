@@ -9,6 +9,7 @@ import { ServiciosConResponsable1732100000000 } from './migrations/1732100000000
 import { FechaNacimientoPersona1732200000000 } from './migrations/1732200000000-fecha-nacimiento-persona.js';
 import { ReservasPagosManual1796688000000 } from './migrations/1796688000000-reservas-pagos-manual.js';
 import { AgendaResponsableVigente1796774400000 } from './migrations/1796774400000-agenda-responsable-vigente.js';
+import { Notificaciones1796774400001 } from './migrations/1796774400001-notificaciones.js';
 
 export const migrations = [
   EsquemaInicial1731400000000,
@@ -22,4 +23,5 @@ export const migrations = [
   FechaNacimientoPersona1732200000000,
   ReservasPagosManual1796688000000,
   AgendaResponsableVigente1796774400000,
+  Notificaciones1796774400001,
 ];

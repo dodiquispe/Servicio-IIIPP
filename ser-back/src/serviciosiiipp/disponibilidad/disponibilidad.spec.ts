@@ -6,7 +6,7 @@ import { DisponibilidadResolver } from './disponibilidad.resolver.js';
 import { DisponibilidadService } from './disponibilidad.service.js';
 import type { Disponibilidad } from './entities/disponibilidad.entity.js';
 
-const nextDay = { fecha: '2099-01-05', hora_inicio: '09:00', hora_fin: '10:00' };
+const nextDay = { fecha: '2099-02-02', hora_inicio: '09:00', hora_fin: '10:00' };
 
 describe('Gestión de disponibilidad por el responsable', () => {
   it('reserva ambas mutaciones al rol responsable', () => {
@@ -30,7 +30,18 @@ describe('Gestión de disponibilidad por el responsable', () => {
   });
 
   it('rechaza un bloque fuera del horario del servicio', async () => {
-    const manager = { query: vi.fn().mockResolvedValueOnce([{ id_servicio: 'servicio' }]).mockResolvedValue([]) };
+    const queryBuilder = {
+      where: vi.fn().mockReturnThis(),
+      orderBy: vi.fn().mockReturnThis(),
+      getMany: vi.fn().mockResolvedValue([
+        { tipo: 'periodo_atencion_inicio', valor: '02-01' },
+        { tipo: 'periodo_atencion_fin', valor: '12-15' },
+      ]),
+    };
+    const manager = {
+      query: vi.fn().mockResolvedValueOnce([{ id_servicio: 'servicio' }]).mockResolvedValue([]),
+      getRepository: vi.fn().mockReturnValue({ createQueryBuilder: () => queryBuilder }),
+    };
     const service = new DisponibilidadService(
       {} as Repository<Disponibilidad>,
       { transaction: (run: (value: typeof manager) => unknown) => run(manager) } as unknown as DataSource,

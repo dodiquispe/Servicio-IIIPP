@@ -7,9 +7,11 @@ import { Servicio } from '../servicio/entities/servicio.entity.js';
 import { Usuario } from '../../seguridad/usuario/entities/usuario.entity.js';
 import { UsuarioRol } from '../../seguridad/usuario_rol/entities/usuario_rol.entity.js';
 import { Rol } from '../../seguridad/rol/entities/rol.entity.js';
+import { NotificacionesModule } from '../../seguridad/notificaciones/notificaciones.module.js';
 
 @Module({
   imports: [
+    NotificacionesModule,
     TypeOrmModule.forFeature(
       [ServicioPersonal, Servicio, Usuario, UsuarioRol, Rol],
       'services',
