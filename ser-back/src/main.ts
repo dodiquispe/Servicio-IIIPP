@@ -5,7 +5,13 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { production } from './database/database-options.js';
 import { AppModule } from './app.module.js';
 
-const { default: helmet } = helmetModule;
+type HelmetFactory = (options: { contentSecurityPolicy: false }) => (
+  request: IncomingMessage,
+  response: ServerResponse,
+  next: (error?: unknown) => void,
+) => void;
+
+const helmet: HelmetFactory = ((helmetModule as any).default ?? helmetModule) as HelmetFactory;
 
 async function createApplication() {
   const app = await NestFactory.create(AppModule, { bodyParser: false });
